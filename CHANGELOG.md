@@ -2,7 +2,7 @@
 
 All notable changes to Samsung TV IP Control are documented here.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-11
 
 ### Integration
 
