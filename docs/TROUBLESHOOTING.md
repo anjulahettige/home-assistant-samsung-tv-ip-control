@@ -81,7 +81,7 @@ If the error persists on the current release, the code is not `-32002`. Check th
 
 The TV acts on a button well inside the ten-second polling interval, so a card that only shows polled values looks stuck even though every command succeeded. Volume steps and input changes are the most visible cases.
 
-The integration publishes each command's known result immediately, with no extra TV request. Forcing a refresh after each command is the wrong fix and actively slows the remote down: every TV request is serialized behind one lock and a poll is two round trips, so the next button press ends up waiting for both. If a stale value persists on the current release:
+The integration publishes each command's known result immediately, with no extra TV request. Forcing a refresh after each command is the wrong fix and actively slows the remote down: every TV request is serialized behind one lock and a poll is two or three round trips, so the next button press ends up waiting for both. If a stale value persists on the current release:
 
 - Confirm the deployed `samsung-ip-remote-card.js` matches the release and refresh the browser.
 - Check that the command actually succeeded, since a failed command publishes nothing.
@@ -94,6 +94,16 @@ Samsung's `getTVStates` reports only the underlying HDMI input, and keeps report
 The integration tracks the surface it last commanded and publishes it as the `surface` attribute on the remote entity. The card shows `surface` when one is tracked and falls back to the polled input otherwise. The tracked surface clears when the TV powers off, when the polled input moves on its own, and on `back`, `exit`, HDMI selection, or power off.
 
 Pressing keys on the physical remote to open an app is invisible to the integration, so the card keeps showing the polled input until something it can observe changes. That is a protocol limit, not a fault.
+
+## Channel number is rejected
+
+Tuning by number needs a channel the tuner can already report. The action fails when the tuner has no stored channels, or when the TV still reports none after the integration selects the tuner. The TV stays on the tuner input after that failure. Run a channel scan on the TV, select the `TV` source, and confirm the media player's `channel` attribute shows a number before retrying.
+
+Only whole numbers from 0 to 999 are accepted. The new channel stays on the band the tuner is already using, so switch between air and cable on the TV itself.
+
+## Absolute volume does nothing while the TV is off
+
+The TV answers an absolute volume request in standby without applying it, so `media_player.volume_set` in an automation reports success and the level stays where it was. Turn the TV on first. Setting a volume also clears mute on the tested TV.
 
 ## HDMI wakes the TV but Samsung Home remains visible
 

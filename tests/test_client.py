@@ -39,12 +39,14 @@ SamsungIPControlCertificateError = client_module.SamsungIPControlCertificateErro
 SamsungIPControlProtocolError = client_module.SamsungIPControlProtocolError
 SamsungIPControlTransportError = client_module.SamsungIPControlTransportError
 MAX_RESPONSE_BYTES = client_module.MAX_RESPONSE_BYTES
+channel_from_api = client_module.channel_from_api
 normalize_mac = client_module.normalize_mac
 source_from_api = client_module.source_from_api
 REMOTE_COMMANDS = const_module.REMOTE_COMMANDS
 REMOTE_KEY_TO_API = const_module.REMOTE_KEY_TO_API
 APP_COMMANDS = const_module.APP_COMMANDS
 APP_TO_API = const_module.APP_TO_API
+READ_METHODS = const_module.READ_METHODS
 
 
 class FakeHomeAssistant:
@@ -462,6 +464,7 @@ class RemoteCommandTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(("remote_key", command), client.calls)
         for index in range(1, 5):
             self.assertIn(("source", f"HDMI {index}"), client.calls)
+        self.assertIn(("source", "TV"), client.calls)
         self.assertIn(("channel", "up"), client.calls)
         self.assertIn(("channel", "down"), client.calls)
         for command in APP_COMMANDS:
@@ -652,6 +655,171 @@ class RemoteCommandTests(unittest.IsolatedAsyncioTestCase):
                 ("inputSourceControl", {"inputSource": "HDMI2"}),
                 ("inputSourceControl", {"inputSource": "HDMI2"}),
             ],
+        )
+
+    async def test_tuner_selection_uses_the_published_tv_source(self) -> None:
+        client = self._power_client()
+        with (
+            patch.object(client, "async_get_power", new=AsyncMock(return_value=True)),
+            patch.object(client, "_async_request", new=AsyncMock()) as request,
+        ):
+            await client.async_select_source("TV", reliable=False)
+        request.assert_awaited_once_with("inputSourceControl", {"inputSource": "TV"})
+        self.assertEqual(source_from_api("TV"), "TV")
+
+    async def test_absolute_volume_is_bounded_to_the_published_scale(self) -> None:
+        client = self._power_client()
+        client._mute_state = True
+        with patch.object(client, "_async_request", new=AsyncMock()) as request:
+            await client.async_set_volume(0)
+            # The TV clears mute on a volume write, so the next toggle must read.
+            self.assertIsNone(client._mute_state)
+            await client.async_set_volume(100)
+            for invalid in (-1, 101, 12.5, "12", True):
+                with self.assertRaises(ValueError):
+                    await client.async_set_volume(invalid)
+        self.assertEqual(
+            request.await_args_list,
+            [
+                unittest.mock.call("directVolumeControl", {"volume": 0}),
+                unittest.mock.call("directVolumeControl", {"volume": 100}),
+            ],
+        )
+
+    async def test_channel_read_reports_no_channel_as_none(self) -> None:
+        client = self._power_client()
+        not_applicable = SamsungIPControlProtocolError("rejected", code=-32002)
+        with patch.object(
+            client, "_async_request", new=AsyncMock(side_effect=not_applicable)
+        ):
+            self.assertIsNone(await client.async_get_channel())
+        unsupported = SamsungIPControlProtocolError("rejected", code=-32601)
+        with (
+            patch.object(
+                client, "_async_request", new=AsyncMock(side_effect=unsupported)
+            ),
+            self.assertRaises(SamsungIPControlProtocolError),
+        ):
+            await client.async_get_channel()
+
+    async def test_channel_number_reuses_the_current_band_and_number_type(
+        self,
+    ) -> None:
+        for current_number, sent_number in ((1, 7), ("1", "7")):
+            client = self._power_client()
+            current = {
+                "atvDtv": "dtv",
+                "airCable": "cable",
+                "channelNum": current_number,
+            }
+            with (
+                patch.object(
+                    client, "async_get_power", new=AsyncMock(return_value=True)
+                ),
+                patch.object(
+                    client, "_async_request", new=AsyncMock(return_value=current)
+                ) as request,
+            ):
+                self.assertEqual(await client.async_set_channel(" 7 "), 7)
+            self.assertEqual(
+                request.await_args_list,
+                [
+                    unittest.mock.call("directChannelControl"),
+                    unittest.mock.call(
+                        "directChannelControl",
+                        {
+                            "atvDtv": "dtv",
+                            "airCable": "cable",
+                            "channelNum": sent_number,
+                        },
+                    ),
+                ],
+            )
+
+    async def test_channel_number_is_validated_before_any_request(self) -> None:
+        client = self._power_client()
+        with patch.object(client, "_async_request", new=AsyncMock()) as request:
+            for invalid in ("", "5-1", "1000", "-1", "1.5", "abc", "٣", True):
+                with self.assertRaises(ValueError):
+                    await client.async_set_channel(invalid)
+        request.assert_not_awaited()
+
+    async def test_channel_number_moves_to_the_tuner_when_none_is_readable(
+        self,
+    ) -> None:
+        client = self._power_client()
+        current = {"atvDtv": "dtv", "airCable": "air", "channelNum": 3}
+        with (
+            patch.object(client, "async_get_power", new=AsyncMock(return_value=True)),
+            patch.object(
+                client, "async_get_channel", new=AsyncMock(side_effect=[None, current])
+            ),
+            patch.object(client, "_async_request", new=AsyncMock()) as request,
+            patch.object(client_module.asyncio, "sleep", new=AsyncMock()),
+        ):
+            await client.async_set_channel(12)
+        self.assertEqual(
+            request.await_args_list,
+            [
+                unittest.mock.call("inputSourceControl", {"inputSource": "TV"}),
+                unittest.mock.call("inputSourceControl", {"inputSource": "TV"}),
+                unittest.mock.call(
+                    "directChannelControl",
+                    {"atvDtv": "dtv", "airCable": "air", "channelNum": 12},
+                ),
+            ],
+        )
+
+    async def test_channel_number_fails_without_a_readable_tuner_channel(
+        self,
+    ) -> None:
+        client = self._power_client()
+        with (
+            patch.object(client, "async_get_power", new=AsyncMock(return_value=True)),
+            patch.object(client, "async_get_channel", new=AsyncMock(return_value=None)),
+            patch.object(client, "_async_request", new=AsyncMock()) as request,
+            patch.object(client_module.asyncio, "sleep", new=AsyncMock()),
+            self.assertRaises(SamsungIPControlProtocolError),
+        ):
+            await client.async_set_channel(12)
+        for call in request.await_args_list:
+            self.assertEqual(call.args[0], "inputSourceControl")
+
+    async def test_channel_number_rejects_an_incomplete_band(self) -> None:
+        client = self._power_client()
+        with (
+            patch.object(client, "async_get_power", new=AsyncMock(return_value=True)),
+            patch.object(
+                client,
+                "_async_request",
+                new=AsyncMock(return_value={"channelNum": 3}),
+            ) as request,
+            self.assertRaises(SamsungIPControlProtocolError),
+        ):
+            await client.async_set_channel(12)
+        request.assert_awaited_once_with("directChannelControl")
+
+    def test_channel_display_value_accepts_numbers_and_text_only(self) -> None:
+        self.assertEqual(channel_from_api(7), "7")
+        self.assertEqual(channel_from_api(" 7 "), "7")
+        for invalid in (None, True, "", " ", 1.5, {}):
+            self.assertIsNone(channel_from_api(invalid))
+
+    async def test_read_sends_only_allowlisted_methods_without_parameters(
+        self,
+    ) -> None:
+        client = self._power_client()
+        with patch.object(
+            client, "_async_request", new=AsyncMock(return_value={"volume": 15})
+        ) as request:
+            for method in READ_METHODS:
+                self.assertEqual(await client.async_read(method), {"volume": 15})
+            for invalid in ("createAccessToken", "remoteKeyControl", "gettvstates"):
+                with self.assertRaises(ValueError):
+                    await client.async_read(invalid)
+        self.assertEqual(
+            request.await_args_list,
+            [unittest.mock.call(method) for method in READ_METHODS],
         )
 
 

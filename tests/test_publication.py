@@ -100,6 +100,7 @@ DOCUMENTED_EXTENDED_COMMANDS = {
     "red",
     "rewind",
     "stop",
+    "tv",
     "yellow",
 }
 DASHBOARD_HIDDEN_COMMANDS = {
@@ -115,6 +116,7 @@ DASHBOARD_HIDDEN_COMMANDS = {
     "multiview",
     "power_toggle",
     "red",
+    "tv",
     "yellow",
 }
 EXPECTED_REMOTE_KEYS = {
@@ -386,6 +388,23 @@ class PublicationTests(unittest.TestCase):
             "mdi:form-textbox",
         )
 
+    def test_read_action_offers_exactly_the_allowlisted_methods(self) -> None:
+        service = (
+            ROOT / "custom_components" / "samsung_ip_control" / "services.yaml"
+        ).read_text(encoding="utf-8")
+        services_module = (
+            ROOT / "custom_components" / "samsung_ip_control" / "services.py"
+        ).read_text(encoding="utf-8")
+        options = service.split("read_state:", 1)[1].split("options:", 1)[1]
+        self.assertEqual(
+            re.findall(r"^\s+- (\w+)$", options, re.MULTILINE),
+            list(const_module.READ_METHODS),
+        )
+        self.assertIn("vol.In(READ_METHODS)", services_module)
+        self.assertIn("SupportsResponse.ONLY", services_module)
+        for method in const_module.READ_METHODS:
+            self.assertFalse(method.startswith("create"), method)
+
     def test_dashboard_uses_supported_remote_commands(self) -> None:
         dashboard = (
             ROOT / "examples" / "dashboards" / "samsung-tv-remote.yaml"
@@ -442,7 +461,7 @@ class PublicationTests(unittest.TestCase):
             REMOTE_COMMANDS,
             HARMONY_EXPECTED_COMMANDS | DOCUMENTED_EXTENDED_COMMANDS,
         )
-        self.assertEqual(len(REMOTE_COMMANDS), 52)
+        self.assertEqual(len(REMOTE_COMMANDS), 53)
         self.assertEqual(const_module.REMOTE_KEY_TO_API, EXPECTED_REMOTE_KEYS)
         self.assertEqual(const_module.APP_TO_API, EXPECTED_APPS)
         commands_doc = (ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")

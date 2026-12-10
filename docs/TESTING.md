@@ -27,7 +27,7 @@ python3 -m unittest discover -s tests -v
 
 The base suite uses Python's standard library and does not connect to Home Assistant or a TV. CI runs it on Python `3.14.2`, matching the minimum Python patch release required by the tested Home Assistant package. Home Assistant-specific tests skip when that package is absent and run in a separate CI job with the pinned package. Coverage includes:
 
-- MAC and Samsung HDMI source normalization.
+- MAC and Samsung tuner and HDMI source normalization.
 - Token-free pairing requests and authenticated token placement.
 - TLS 1.2 minimum and SHA-256 certificate pinning.
 - Rejection of authenticated requests when no certificate pin exists.
@@ -36,9 +36,14 @@ The base suite uses Python's standard library and does not connect to Home Assis
 - Bare error codes without the JSON-RPC envelope: a rejected token starts reauthentication, and a declined pairing prompt reports a pairing failure.
 - A pairing timeout longer than the TV's 60-second prompt window.
 - Bounded response bodies and controlled remote error text.
-- All 52 allowlisted remote commands, including the complete published key set and fixed direct-access apps.
+- All 53 allowlisted remote commands, including the complete published key set and fixed direct-access apps.
 - Exact `remoteKeyControl`, `channelUpDnControl`, and `directAccessControl` payloads.
 - Native media-player play, pause, stop, and app-launch methods.
+- Absolute volume bounded to whole numbers from 0 to 100 before any request, dropping the cached mute state, and publishing mute as cleared when it was set.
+- Channel numbers validated before any request, sent with the tuner's current analog or digital and air or cable selection and the number type the TV reported, one move to the tuner when no channel is readable, and a failure when none appears.
+- The channel read reporting `-32002` as no channel, leaving the rest of the poll intact, running only while the TV reports the tuner input, and stopping after a TV answers that the method is missing.
+- The published channel clearing on HDMI selection and power off, and channel failures reaching Home Assistant as a validation error or a translated action error.
+- The read-only state action sending only its eight allowlisted methods without parameters, returning the raw result or the TV's rejection code, raising for transport, authentication, and malformed responses, and offering exactly the allowlisted methods in the action form.
 - Optional text payload encoding, printable 200-character boundary, certificate pinning, and credential redaction.
 - Rejection of unknown commands.
 - Deterministic sequential mute toggling.
@@ -123,7 +128,7 @@ Repository tests scan the tracked working tree. Use a dedicated history-aware se
 6. Confirm **Samsung TV IP Control** appears under **Settings > Devices & services**.
 7. Confirm the config entry loads without authentication, certificate, or transport errors.
 8. Confirm one media player and one remote entity exist.
-9. Confirm the remote entity lists exactly the 52 documented commands and the media player lists eight `supported_apps` values.
+9. Confirm the remote entity lists exactly the 53 documented commands and the media player lists eight `supported_apps` values.
 10. When optional text input was paired, confirm the remote's `text_input_enabled` attribute is `true` and the `samsung_ip_control.send_text` action appears.
 
 ### Clean-install confidence
@@ -139,12 +144,12 @@ Run these tests before dashboards or Harmony. Use **Developer Tools > Actions** 
 1. Record the starting power, source, volume, mute state, active screen or app, and Harmony activity.
 2. Send `up` as the first harmless command.
 3. Test Up, Down, Left, Right, Enter, Home, Menu, Back, and Exit.
-4. Test Volume Up and Volume Down, then restore the starting volume.
+4. Test Volume Up and Volume Down, then set an exact level with `media_player.volume_set`, and restore the starting volume and mute state.
 5. Test Mute twice and confirm the starting mute state returns.
-6. Test HDMI 1, HDMI 2, HDMI 3, and HDMI 4, then restore the starting input.
+6. Test HDMI 1, HDMI 2, HDMI 3, HDMI 4, and the `TV` source, then restore the starting input.
 7. Test `play`, `pause`, `stop`, `fast_forward`, and `rewind` while known playable media is active. Record API acceptance and visible playback behavior separately.
 8. Test digits 0 through 9, dash, caption, red, green, yellow, blue, Ambient, and Multi View only on a screen where the result can be recognized and safely reversed.
-9. Test Channel Up and Channel Down only while a TV tuner or compatible channel source is active, then restore the starting channel when observable.
+9. Test Channel Up and Channel Down only while a TV tuner or compatible channel source is active. Tune one stored channel by number with `media_player.play_media` and media type `channel`, confirm the `channel` attribute follows, then restore the starting channel when observable.
 10. Launch one installed app with `remote.send_command`, then launch the same app with `media_player.play_media` and media type `app`.
 11. Test every other installed allowlisted app. Mark absent, region-blocked, or retired apps as Unsupported instead of Fail.
 12. When optional text input is enabled, activate an empty, non-sensitive Samsung system field and send `h`, `ha`, `h`, and an empty value with `submit: false`. Confirm each action sets the exact complete value and the final empty snapshot clears without leaving a blank glyph or control character.
@@ -163,7 +168,7 @@ The official command sheets describe a broader cross-model surface than any sing
 
 1. Confirm `/samsung_ip_control_static/samsung-ip-remote-card.js` returns the exact module shipped in the installed integration and is registered once as a JavaScript-module resource.
 2. Confirm the first-party dashboard targets the new remote and media-player entity IDs and loads without a missing-resource error.
-3. Confirm the card contains the documented focused 39-command subset of the remote's 52-value `supported_commands` attribute. Confirm Hulu, both Vudu variants, Pandora, and the Extended controls section are absent from the card while the backend allowlist remains unchanged.
+3. Confirm the card contains the documented focused 39-command subset of the remote's 53-value `supported_commands` attribute. Confirm Hulu, both Vudu variants, Pandora, and the Extended controls section are absent from the card while the backend allowlist remains unchanged.
 4. Confirm the status header reflects power, source, volume, and mute without exposing private device metadata.
 5. Confirm TV Off retains a confirmation prompt.
 6. Confirm the text field is disabled when optional text input is unpaired and enabled when `text_input_enabled` is true.

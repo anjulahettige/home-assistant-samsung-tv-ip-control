@@ -13,6 +13,7 @@ The integration's primary control path communicates directly from Home Assistant
 Security controls include:
 
 - A fixed remote-command allowlist.
+- A read-only state action limited to eight published methods and sent without parameters.
 - TLS `1.2` or newer.
 - SHA-256 certificate pinning before any authenticated payload is sent.
 - Stable serial-based Home Assistant config-entry identity.

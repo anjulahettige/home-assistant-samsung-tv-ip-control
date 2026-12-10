@@ -2,6 +2,9 @@
   "services": {
     "send_text": {
       "service": "mdi:form-textbox"
+    },
+    "read_state": {
+      "service": "mdi:eye"
     }
   }
 }

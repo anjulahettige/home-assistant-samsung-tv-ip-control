@@ -17,7 +17,13 @@ try:
         MediaType,
     )
     from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PORT
-    from homeassistant.exceptions import ConfigEntryAuthFailed
+    from homeassistant.core import SupportsResponse
+    from homeassistant.exceptions import (
+        ConfigEntryAuthFailed,
+        HomeAssistantError,
+        ServiceValidationError,
+    )
+    from homeassistant.helpers.update_coordinator import UpdateFailed
 except ModuleNotFoundError as ex:
     raise unittest.SkipTest(
         "Home Assistant API tests require the pinned package"
@@ -27,6 +33,8 @@ from custom_components.samsung_ip_control import async_setup, async_setup_entry
 from custom_components.samsung_ip_control.client import (
     SamsungIPControlAuthError,
     SamsungIPControlClient,
+    SamsungIPControlProtocolError,
+    SamsungIPControlTransportError,
 )
 from custom_components.samsung_ip_control.config_flow import (
     SamsungIPControlConfigFlow,
@@ -149,10 +157,14 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             "/samsung_ip_control_static/samsung-ip-remote-card.js",
         )
         self.assertFalse(static_path.cache_headers)
-        register.assert_called_once()
-        self.assertEqual(register.call_args.args[1:3], (DOMAIN, "send_text"))
-        self.assertEqual(register.call_args.kwargs["entity_domain"], "remote")
-        self.assertEqual(register.call_args.kwargs["func"], "async_send_text")
+        send_text, read_state = register.call_args_list
+        self.assertEqual(send_text.args[1:3], (DOMAIN, "send_text"))
+        self.assertEqual(send_text.kwargs["entity_domain"], "remote")
+        self.assertEqual(send_text.kwargs["func"], "async_send_text")
+        self.assertEqual(read_state.args[1:3], (DOMAIN, "read_state"))
+        self.assertEqual(read_state.kwargs["entity_domain"], "remote")
+        self.assertEqual(read_state.kwargs["func"], "async_read_state")
+        self.assertEqual(read_state.kwargs["supports_response"], SupportsResponse.ONLY)
         http.register_view.assert_called_once()
         view = http.register_view.call_args.args[0]
         self.assertIsInstance(view, SamsungSensitiveTextView)
@@ -802,6 +814,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 async_get_device_information=AsyncMock(return_value={}),
             ),
             device_information={"model": "known"},
+            _async_get_channel=AsyncMock(return_value={}),
             _surface="Netflix",
             _surface_source="HDMI 1",
         )
@@ -819,6 +832,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 async_get_device_information=AsyncMock(return_value={}),
             ),
             device_information={"model": "known"},
+            _async_get_channel=AsyncMock(return_value={}),
             _surface="Netflix",
             _surface_source="HDMI 1",
         )
@@ -836,12 +850,215 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 async_get_device_information=AsyncMock(return_value={}),
             ),
             device_information={"model": "known"},
+            _async_get_channel=AsyncMock(return_value={}),
             _surface="Home",
             _surface_source=None,
         )
         data = await SamsungIPControlCoordinator._async_update_data(stub)
         self.assertEqual(data["surface"], "Home")
         self.assertEqual(stub._surface_source, "HDMI 3")
+
+    async def test_media_player_sets_absolute_volume_and_tunes_channels(
+        self,
+    ) -> None:
+        entity = object.__new__(SamsungIPControlMediaPlayer)
+        self.assertTrue(entity.supported_features & MediaPlayerEntityFeature.VOLUME_SET)
+        self.assertIn("TV", entity.source_list)
+
+        client = types.SimpleNamespace(
+            async_set_volume=AsyncMock(),
+            async_set_channel=AsyncMock(return_value=7),
+        )
+        coordinator, published = self._coordinator(surface="Netflix", muted=True)
+        coordinator._surface = "Netflix"
+        coordinator.async_apply_local_state = lambda **changes: (
+            SamsungIPControlCoordinator.async_apply_local_state(coordinator, **changes)
+        )
+        player = types.SimpleNamespace(_client=client, coordinator=coordinator)
+
+        await SamsungIPControlMediaPlayer.async_set_volume_level(player, 0.37)
+        client.async_set_volume.assert_awaited_once_with(37)
+        self.assertAlmostEqual(published[-1]["volume_level"], 0.37)
+        # The tested TV clears mute when it applies a volume level.
+        self.assertFalse(published[-1]["muted"])
+
+        await SamsungIPControlMediaPlayer.async_play_media(
+            player, MediaType.CHANNEL, "07"
+        )
+        client.async_set_channel.assert_awaited_once_with("07")
+        self.assertEqual(published[-1]["channel"], "7")
+        # A tuned channel replaces whatever application owned the screen.
+        self.assertEqual(published[-1]["source"], "TV")
+        self.assertIsNone(published[-1]["surface"])
+
+    async def test_channel_failures_reach_home_assistant_as_action_errors(
+        self,
+    ) -> None:
+        coordinator, published = self._coordinator()
+        player = types.SimpleNamespace(
+            _client=types.SimpleNamespace(
+                async_set_channel=AsyncMock(side_effect=ValueError("5-1"))
+            ),
+            coordinator=coordinator,
+        )
+        with self.assertRaises(ServiceValidationError):
+            await SamsungIPControlMediaPlayer.async_play_media(
+                player, MediaType.CHANNEL, "5-1"
+            )
+        for failure in (
+            SamsungIPControlProtocolError("rejected", code=-32601),
+            SamsungIPControlTransportError("Could not reach the TV"),
+        ):
+            player._client.async_set_channel = AsyncMock(side_effect=failure)
+            with self.assertRaises(HomeAssistantError) as raised:
+                await SamsungIPControlMediaPlayer.async_play_media(
+                    player, MediaType.CHANNEL, "7"
+                )
+            self.assertNotIsInstance(raised.exception, ServiceValidationError)
+        self.assertEqual(published, [])
+
+    async def test_leaving_the_tuner_clears_the_published_channel(self) -> None:
+        for command in ("hdmi_2", "power_off"):
+            stub, published = self._coordinator(
+                source="TV", channel="7", channel_type="dtv"
+            )
+            SamsungIPControlCoordinator.async_apply_command_effect(stub, command)
+            self.assertIsNone(published[-1]["channel"], command)
+            self.assertIsNone(published[-1]["channel_type"], command)
+
+        coordinator, published = self._coordinator(
+            source="TV", channel="7", channel_type="dtv"
+        )
+        coordinator.async_apply_local_state = lambda **changes: (
+            SamsungIPControlCoordinator.async_apply_local_state(coordinator, **changes)
+        )
+        player = types.SimpleNamespace(
+            _client=types.SimpleNamespace(async_select_source=AsyncMock()),
+            coordinator=coordinator,
+        )
+        await SamsungIPControlMediaPlayer.async_select_source(player, "HDMI 1")
+        self.assertEqual(published[-1]["source"], "HDMI 1")
+        self.assertIsNone(published[-1]["channel"])
+        await SamsungIPControlMediaPlayer.async_select_source(player, "TV")
+        self.assertEqual(published[-1]["source"], "TV")
+
+    def test_media_player_reports_the_polled_channel(self) -> None:
+        coordinator = types.SimpleNamespace(
+            data={
+                "channel": "7",
+                "channel_type": "dtv",
+                "picture_mode": None,
+                "sound_mode": None,
+                "speaker": None,
+            }
+        )
+        player = types.SimpleNamespace(coordinator=coordinator)
+        attributes = SamsungIPControlMediaPlayer.extra_state_attributes.fget(player)
+        self.assertEqual(attributes["channel"], "7")
+        self.assertEqual(attributes["channel_type"], "dtv")
+
+    def test_tuner_selection_publishes_the_tv_source_immediately(self) -> None:
+        stub, published = self._coordinator(surface="Netflix")
+        stub._surface = "Netflix"
+        SamsungIPControlCoordinator.async_apply_command_effect(stub, "tv")
+        self.assertEqual(published[-1]["source"], "TV")
+        self.assertIsNone(published[-1]["surface"])
+
+    @staticmethod
+    def _poll_stub(states: dict, channel: object) -> types.SimpleNamespace:
+        """Build a coordinator stand-in that polls through the real channel reader."""
+        stub = types.SimpleNamespace(
+            client=types.SimpleNamespace(
+                async_get_power=AsyncMock(return_value=True),
+                async_get_states=AsyncMock(return_value=states),
+                async_get_device_information=AsyncMock(return_value={}),
+                async_get_channel=AsyncMock(side_effect=channel)
+                if isinstance(channel, Exception)
+                else AsyncMock(return_value=channel),
+            ),
+            device_information={"model": "known"},
+            _surface=None,
+            _surface_source=None,
+            _channel_supported=True,
+        )
+        stub._async_get_channel = lambda source: (
+            SamsungIPControlCoordinator._async_get_channel(stub, source)
+        )
+        return stub
+
+    async def test_poll_reads_the_channel_only_on_the_tuner_input(self) -> None:
+        current = {"atvDtv": "dtv", "airCable": "air", "channelNum": 7}
+        tuner = self._poll_stub({"inputSource": "TV"}, current)
+        data = await SamsungIPControlCoordinator._async_update_data(tuner)
+        self.assertEqual(data["source"], "TV")
+        self.assertEqual(data["channel"], "7")
+        self.assertEqual(data["channel_type"], "dtv")
+
+        # An unreported input right after a wake is not the tuner either.
+        for states in ({"inputSource": "HDMI1"}, {"inputSource": "AV1"}, {}):
+            other = self._poll_stub(states, current)
+            data = await SamsungIPControlCoordinator._async_update_data(other)
+            other.client.async_get_channel.assert_not_awaited()
+            self.assertIsNone(data["channel"])
+            self.assertIsNone(data["channel_type"])
+
+    async def test_poll_reports_a_lost_tv_during_the_channel_read(self) -> None:
+        stub = self._poll_stub(
+            {"inputSource": "TV"}, SamsungIPControlTransportError("unreachable")
+        )
+        with self.assertRaises(UpdateFailed):
+            await SamsungIPControlCoordinator._async_update_data(stub)
+        stub = self._poll_stub({"inputSource": "TV"}, SamsungIPControlAuthError("no"))
+        with self.assertRaises(ConfigEntryAuthFailed):
+            await SamsungIPControlCoordinator._async_update_data(stub)
+
+    async def test_poll_survives_a_tv_that_reports_no_channel(self) -> None:
+        stub = self._poll_stub({"inputSource": "TV", "volume": 20}, None)
+        data = await SamsungIPControlCoordinator._async_update_data(stub)
+        self.assertIsNone(data["channel"])
+        self.assertAlmostEqual(data["volume_level"], 0.20)
+        self.assertTrue(stub._channel_supported)
+
+    async def test_poll_stops_asking_a_tv_without_the_channel_method(self) -> None:
+        unsupported = SamsungIPControlProtocolError("rejected", code=-32601)
+        stub = self._poll_stub({"inputSource": "TV", "volume": 20}, unsupported)
+        for _ in range(2):
+            data = await SamsungIPControlCoordinator._async_update_data(stub)
+            self.assertIsNone(data["channel"])
+            self.assertAlmostEqual(data["volume_level"], 0.20)
+        stub.client.async_get_channel.assert_awaited_once()
+
+    async def test_read_state_returns_raw_answers_and_rejection_codes(self) -> None:
+        client = types.SimpleNamespace(
+            async_read=AsyncMock(return_value={"volume": 15})
+        )
+        remote = types.SimpleNamespace(_client=client)
+        self.assertEqual(
+            await SamsungIPControlRemote.async_read_state(
+                remote, "directVolumeControl"
+            ),
+            {"method": "directVolumeControl", "result": {"volume": 15}},
+        )
+        client.async_read.assert_awaited_once_with("directVolumeControl")
+
+        client.async_read = AsyncMock(
+            side_effect=SamsungIPControlProtocolError("rejected", code=-32002)
+        )
+        self.assertEqual(
+            await SamsungIPControlRemote.async_read_state(
+                remote, "directChannelControl"
+            ),
+            {"method": "directChannelControl", "error_code": -32002},
+        )
+
+        for failure in (
+            SamsungIPControlTransportError("Could not reach the TV"),
+            SamsungIPControlAuthError("rejected"),
+            SamsungIPControlProtocolError("The TV returned a non-JSON response"),
+        ):
+            client.async_read = AsyncMock(side_effect=failure)
+            with self.assertRaises(HomeAssistantError):
+                await SamsungIPControlRemote.async_read_state(remote, "getTVStates")
 
     async def test_setup_without_certificate_pin_starts_reauthentication(self) -> None:
         entry = types.SimpleNamespace(data={})

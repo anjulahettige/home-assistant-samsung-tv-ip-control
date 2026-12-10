@@ -22,11 +22,12 @@ The integration uses the independent `samsung_ip_control` domain and leaves Home
 ## Highlights
 
 - UI-based setup with stable TV identity, reconfiguration, and token reauthentication.
-- Local polling for power, volume, mute, HDMI source, picture mode, sound mode, and speaker state.
+- Local polling for power, volume, mute, tuner or HDMI source, tuner channel, picture mode, sound mode, and speaker state.
 - Immediate state updates after successful commands, followed by regular polling for reconciliation.
-- A `remote` entity with 52 fixed commands covering navigation, playback, digits, color and channel keys, direct applications, discrete power, exact HDMI selection, volume, and mute.
-- Native media-player play, pause, stop, and allowlisted application launch.
+- A `remote` entity with 53 fixed commands covering navigation, playback, digits, color and channel keys, direct applications, discrete power, tuner and exact HDMI selection, volume, and mute.
+- Native media-player play, pause, stop, absolute volume, tuning by channel number, and allowlisted application launch.
 - A responsive first-party remote card with 39 daily controls, four applications, live state, Number pad, and optional text entry.
+- A read-only action that returns the TV's raw answer to eight published state methods.
 - Privacy-redacted diagnostics and bounded protocol responses.
 - Optional Wake-on-LAN fallback, Harmony bridge, native-card fallback, and AI-assisted setup guide.
 

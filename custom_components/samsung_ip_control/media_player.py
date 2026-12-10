@@ -12,10 +12,20 @@ from homeassistant.components.media_player import (
     MediaType,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SamsungIPControlConfigEntry, SamsungIPControlRuntimeData
-from .const import APP_TO_API, SOURCE_TO_API
+from .client import SamsungIPControlError
+from .const import (
+    APP_TO_API,
+    DOMAIN,
+    MAX_CHANNEL,
+    MAX_VOLUME,
+    SOURCE_TO_API,
+    SOURCE_TV,
+)
+from .coordinator import NO_CHANNEL
 from .entity import SamsungIPControlEntity
 
 PARALLEL_UPDATES = 1
@@ -39,6 +49,7 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
     _attr_supported_features = (
         MediaPlayerEntityFeature.TURN_ON
         | MediaPlayerEntityFeature.TURN_OFF
+        | MediaPlayerEntityFeature.VOLUME_SET
         | MediaPlayerEntityFeature.VOLUME_STEP
         | MediaPlayerEntityFeature.VOLUME_MUTE
         | MediaPlayerEntityFeature.SELECT_SOURCE
@@ -80,6 +91,8 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
+            "channel": self.coordinator.data["channel"],
+            "channel_type": self.coordinator.data["channel_type"],
             "picture_mode": self.coordinator.data["picture_mode"],
             "sound_mode": self.coordinator.data["sound_mode"],
             "speaker": self.coordinator.data["speaker"],
@@ -95,6 +108,15 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
         await self._client.async_power_off()
         self.coordinator.async_apply_command_effect("power_off")
 
+    async def async_set_volume_level(self, volume: float) -> None:
+        level = round(volume * MAX_VOLUME)
+        await self._client.async_set_volume(level)
+        changes: dict[str, Any] = {"volume_level": level / MAX_VOLUME}
+        if self.coordinator.data["muted"]:
+            # The tested TV clears mute when it applies a volume level.
+            changes["muted"] = False
+        self.coordinator.async_apply_local_state(**changes)
+
     async def async_volume_up(self) -> None:
         await self._client.async_volume_up()
         self.coordinator.async_apply_command_effect("volume_up")
@@ -109,7 +131,10 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
 
     async def async_select_source(self, source: str) -> None:
         await self._client.async_select_source(source)
-        self.coordinator.async_apply_local_state(source=source, surface=None)
+        changes: dict[str, Any] = {"source": source, "surface": None}
+        if source != SOURCE_TV:
+            changes.update(NO_CHANNEL)
+        self.coordinator.async_apply_local_state(**changes)
 
     async def async_media_play(self) -> None:
         await self._client.async_send_navigation_key("play")
@@ -123,6 +148,25 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
     async def async_play_media(
         self, media_type: str, media_id: str, **kwargs: Any
     ) -> None:
+        if media_type == MediaType.CHANNEL:
+            try:
+                channel = await self._client.async_set_channel(media_id)
+            except ValueError:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="invalid_channel",
+                    translation_placeholders={"maximum": str(MAX_CHANNEL)},
+                ) from None
+            except SamsungIPControlError:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="channel_failed",
+                ) from None
+            # A tuned channel is on screen, so the tuner owns the input.
+            self.coordinator.async_apply_local_state(
+                source=SOURCE_TV, surface=None, channel=str(channel)
+            )
+            return
         if media_type not in (MediaType.APP, MediaType.APPS):
             raise ValueError(f"Unsupported media type: {media_type}")
         await self._client.async_launch_app(media_id)

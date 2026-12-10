@@ -21,3 +21,27 @@ send_text:
       default: false
       selector:
         boolean:
+read_state:
+  name: Read TV state
+  description: Sends one of Samsung's published read-only methods without parameters and returns the TV's raw answer. It cannot change the TV.
+  target:
+    entity:
+      integration: samsung_ip_control
+      domain: remote
+  fields:
+    method:
+      name: Method
+      description: The read-only method to send.
+      required: true
+      example: getTVStates
+      selector:
+        select:
+          options:
+            - getTVStates
+            - getVideoStates
+            - powerControl
+            - muteControl
+            - inputSourceControl
+            - directVolumeControl
+            - directChannelControl
+            - directAccessControl
