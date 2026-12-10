@@ -13,6 +13,7 @@ The integration's primary control path communicates directly from Home Assistant
 Security controls include:
 
 - A fixed remote-command allowlist.
+- A read-only state action limited to eight published methods and sent without parameters.
 - TLS `1.2` or newer.
 - SHA-256 certificate pinning before any authenticated payload is sent.
 - Stable serial-based Home Assistant config-entry identity.
@@ -98,4 +99,4 @@ Optional AI bridge software runs outside this integration's dependency set. When
 
 ## Supported versions
 
-Version `1.1.1` is the current supported release. Security fixes target the latest published version. Check the changelog and open fixes before reporting a vulnerability that may already be addressed.
+Version `1.2.0` is the current supported release. Security fixes target the latest published version. Check the changelog and open fixes before reporting a vulnerability that may already be addressed.

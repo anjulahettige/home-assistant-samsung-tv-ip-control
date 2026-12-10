@@ -18,7 +18,10 @@ DEFAULT_SCAN_INTERVAL = 10
 
 PLATFORMS = ["media_player", "remote"]
 
+SOURCE_TV = "TV"
+
 SOURCE_TO_API = {
+    SOURCE_TV: "TV",
     "HDMI 1": "HDMI1",
     "HDMI 2": "HDMI2",
     "HDMI 3": "HDMI3",
@@ -100,6 +103,23 @@ APP_SURFACES = {
 
 # Samsung's volume scale is 0-100 and its step buttons move exactly one unit.
 VOLUME_STEP = 0.01
+MAX_VOLUME = 100
+
+# Samsung publishes 0-999 as the direct channel range.
+MAX_CHANNEL = 999
+
+# Methods Samsung publishes as readable. Sent without parameters, each returns
+# state and changes nothing, so the read action accepts no other method.
+READ_METHODS = (
+    "getTVStates",
+    "getVideoStates",
+    "powerControl",
+    "muteControl",
+    "inputSourceControl",
+    "directVolumeControl",
+    "directChannelControl",
+    "directAccessControl",
+)
 
 REMOTE_COMMANDS = (
     *REMOTE_KEY_TO_API,
@@ -108,6 +128,7 @@ REMOTE_COMMANDS = (
     "mute",
     "channel_up",
     "channel_down",
+    "tv",
     "hdmi_1",
     "hdmi_2",
     "hdmi_3",

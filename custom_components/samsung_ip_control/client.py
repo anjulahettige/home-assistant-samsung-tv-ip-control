@@ -16,8 +16,12 @@ from .const import (
     APP_ALIASES,
     APP_TO_API,
     DEFAULT_PORT,
+    MAX_CHANNEL,
+    MAX_VOLUME,
+    READ_METHODS,
     REMOTE_KEY_TO_API,
     SOURCE_TO_API,
+    SOURCE_TV,
 )
 
 if TYPE_CHECKING:
@@ -34,6 +38,9 @@ ERROR_STALE_TOKEN = -32700
 # Samsung answers -32002 when a request cannot be applied in the TV's current
 # state. A standby set returns it for powerOn while still acting on the request.
 ERROR_NOT_APPLICABLE = -32002
+ERROR_METHOD_NOT_FOUND = -32601
+# The tuner needs a moment after an input change before it reports a channel.
+TUNER_SETTLE_SECONDS = 2
 
 
 class SamsungIPControlError(Exception):
@@ -88,6 +95,17 @@ def mute_from_api(value: Any) -> bool | None:
             return True
         if normalized in ("muteoff", "off", "false", "0"):
             return False
+    return None
+
+
+def channel_from_api(value: Any) -> str | None:
+    """Convert Samsung's channel number to a display string."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
     return None
 
 
@@ -211,6 +229,16 @@ class SamsungIPControlClient:
         """Decrease the TV volume by one step."""
         await self._async_request("volumeUpDnControl", {"control": "volumeDn"})
 
+    async def async_set_volume(self, volume: int) -> None:
+        """Set the TV volume to an exact level on Samsung's 0-100 scale."""
+        if isinstance(volume, bool) or not isinstance(volume, int):
+            raise ValueError("Volume must be a whole number")
+        if not 0 <= volume <= MAX_VOLUME:
+            raise ValueError(f"Volume must be between 0 and {MAX_VOLUME}")
+        await self._async_request("directVolumeControl", {"volume": volume})
+        # The tested TV clears mute on a volume write, so the cache is unknown.
+        self._mute_state = None
+
     async def async_channel_up(self) -> None:
         """Select the next TV channel."""
         await self._async_request("channelUpDnControl", {"control": "channelUp"})
@@ -218,6 +246,68 @@ class SamsungIPControlClient:
     async def async_channel_down(self) -> None:
         """Select the previous TV channel."""
         await self._async_request("channelUpDnControl", {"control": "channelDn"})
+
+    async def async_get_channel(self) -> dict[str, Any] | None:
+        """Return the current tuner channel, or None when the TV reports none.
+
+        The TV answers -32002 in standby, on an input without a tuner channel,
+        and on a tuner with no stored channels.
+        """
+        try:
+            return await self._async_request("directChannelControl")
+        except SamsungIPControlProtocolError as ex:
+            if ex.code != ERROR_NOT_APPLICABLE:
+                raise
+            return None
+
+    async def async_set_channel(self, channel: int | str) -> int:
+        """Tune to one channel number on the tuner's current band and return it.
+
+        The TV rejects a channel number sent without its analog or digital and
+        air or cable selection, so both are read back from the current channel.
+        """
+        number = self._normalize_channel(channel)
+        await self._async_ensure_powered_on()
+        current = await self.async_get_channel()
+        if current is None:
+            # No channel is readable from another input, so move to the tuner.
+            await self.async_select_source(SOURCE_TV)
+            await asyncio.sleep(TUNER_SETTLE_SECONDS)
+            current = await self.async_get_channel()
+        if current is None:
+            raise SamsungIPControlProtocolError(
+                "The TV reported no tuner channel to tune from",
+                code=ERROR_NOT_APPLICABLE,
+            )
+        band = {key: current.get(key) for key in ("atvDtv", "airCable")}
+        if not all(isinstance(value, str) and value for value in band.values()):
+            raise SamsungIPControlProtocolError(
+                "The TV returned an unknown tuner channel state"
+            )
+        # The TV accepts the number as an integer or a string; keep its own type.
+        channel_number: int | str = number
+        if isinstance(current.get("channelNum"), str):
+            channel_number = str(number)
+        await self._async_request(
+            "directChannelControl", {**band, "channelNum": channel_number}
+        )
+        return number
+
+    @staticmethod
+    def _normalize_channel(channel: int | str) -> int:
+        if isinstance(channel, bool):
+            raise ValueError("Unsupported channel")
+        text = str(channel).strip()
+        too_long = len(text) > len(str(MAX_CHANNEL))
+        if not text.isascii() or not text.isdigit() or too_long:
+            raise ValueError(f"Channel must be a number from 0 to {MAX_CHANNEL}")
+        return int(text)
+
+    async def async_read(self, method: str) -> dict[str, Any]:
+        """Send one allowlisted read-only method and return its raw result."""
+        if method not in READ_METHODS:
+            raise ValueError(f"Unsupported read method: {method}")
+        return await self._async_request(method)
 
     async def async_get_mute(self) -> bool:
         """Return the authoritative local mute state."""
@@ -245,7 +335,7 @@ class SamsungIPControlClient:
         await self.async_set_mute(not current)
 
     async def async_select_source(self, source: str, *, reliable: bool = True) -> None:
-        """Select one exact HDMI source, optionally waking and retrying."""
+        """Select the tuner or one exact HDMI source, waking and retrying."""
         try:
             api_source = SOURCE_TO_API[source]
         except KeyError as ex:
@@ -311,6 +401,9 @@ class SamsungIPControlClient:
             return
         if normalized == "channel_down":
             await self.async_channel_down()
+            return
+        if normalized == "tv":
+            await self.async_select_source(SOURCE_TV)
             return
         if normalized.startswith("hdmi_") and normalized[-1:] in "1234":
             await self.async_select_source(f"HDMI {normalized[-1]}")

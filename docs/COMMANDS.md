@@ -1,6 +1,6 @@
 # Commands, playback, applications, and text input
 
-The Home Assistant `remote` entity exposes 52 strictly allowlisted commands. They cover every remote-key value in Samsung's published 2023 Consumer IP Control command sheet, the legacy `ambient` key from Samsung's 2018 sheet, channel buttons, discrete power and HDMI controls, volume and mute, and the sheet's fixed direct-access applications.
+The Home Assistant `remote` entity exposes 53 strictly allowlisted commands. They cover every remote-key value in Samsung's published 2023 Consumer IP Control command sheet, the legacy `ambient` key from Samsung's 2018 sheet, channel buttons, discrete power, tuner and HDMI controls, volume and mute, and the sheet's fixed direct-access applications.
 
 Samsung documents these options in its [2023 IP Command List](https://image-us.samsung.com/SamsungUS/samsungbusiness/resources/pdfs/ip-command-list/IP-Command-List_2023.pdf) and [2018 command list](https://image-us.samsung.com/SamsungUS/tv-ci-resources/2018-contact-and-other-resources/TV_IP_CommandList_v1_2_1Pager.pdf). Availability still depends on model, firmware, region, installed applications, current input, and current TV screen.
 
@@ -16,7 +16,7 @@ data:
   command: play
 ```
 
-The media player also implements Home Assistant's native play, pause, stop, and app media actions. Launch an allowlisted application with:
+The media player also implements Home Assistant's native play, pause, stop, absolute volume, channel, and app media actions. Launch an allowlisted application with:
 
 ```yaml
 action: media_player.play_media
@@ -75,10 +75,44 @@ The commands `digit_0` through `digit_9` map to Samsung's `number0` through `num
 | `channel_up`, `channel_down` | `channelUpDnControl` |
 | `volume_up`, `volume_down` | `volumeUpDnControl` |
 | `mute` | Reads the current mute state, then writes the opposite explicit state |
+| `tv` | `inputSourceControl` with the tuner value `TV` |
 | `hdmi_1` through `hdmi_4` | `inputSourceControl` with a discrete HDMI value |
 | `power_on`, `power_off` | `powerControl` with a discrete state |
 
 Channel commands are relevant only while a TV tuner or compatible channel source is active. HDMI selection can fail when the model has no matching connected physical input.
+
+## Tuner, channel number, and absolute volume
+
+Samsung's published command sheets list `TV` as an `inputSourceControl` value, `directVolumeControl` with a 0 to 100 level, and `directChannelControl` with an analog or digital selection, an air or cable selection, and a channel number from 0 to 999.
+
+Select the tuner with the `tv` remote command or the media player's `TV` source. Channel keys are ignored while an application or Samsung Home owns the screen, so this is the way back to live TV:
+
+```yaml
+action: media_player.select_source
+target:
+  entity_id: media_player.samsung_tv
+data:
+  source: TV
+```
+
+Tune to a channel number with:
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.samsung_tv
+data:
+  media_content_type: channel
+  media_content_id: "7"
+```
+
+The TV rejects a channel number sent without its analog or digital and air or cable selection. The integration reads both from the tuner's current channel and sends them with the new number, so the channel changes within the band the tuner is already on. When the TV reports no current channel, the integration selects the tuner once and reads again. The action fails when the tuner still reports none, which is what a tuner with no stored channels does, and the TV then stays on the tuner input. Only whole numbers from 0 to 999 are accepted. A major and minor pair such as `5-1` is rejected because the published sheet does not give its parameter.
+
+On the reported 2024 QN85D, tuning by number took about two seconds and also worked while an application was open, which the TV then closed. Tuning from an HDMI input has no hardware confirmation yet.
+
+The media player's `channel` attribute holds the tuner's current channel number and `channel_type` holds Samsung's analog or digital value. Both are read with each poll while the TV reports `TV` as its input and are empty on any other input. While an application covers the tuner, the TV keeps reporting the last tuner channel.
+
+Set an exact volume with `media_player.volume_set`. Home Assistant's 0.0 to 1.0 level maps to Samsung's 0 to 100 scale. On the tested TV, setting a volume also cleared mute, a set in standby answered the request without applying it, and a level sent within a few seconds of an input change was applied late or not at all. The next poll always shows the level the TV holds.
 
 ## Direct application access
 
@@ -96,6 +130,34 @@ Channel commands are relevant only while a TV tuner or compatible channel source
 App launch uses `directAccessControl` with Samsung's `applicationName` parameter. The two Vudu values are retained because Samsung publishes both case variants. `Prime Video`, `Amazon Prime`, and `Amazon Prime Video` are accepted aliases for the `amazon` media ID.
 
 Samsung's 2023 sheet also names a newer First Screen App Control by application name for 2021-forward TVs, but the public sheet does not provide its JSON-RPC method or parameter contract. This integration does not send a guessed method or accept arbitrary application names. A future implementation needs an official contract or a sanitized, repeatable hardware trace before it can safely expand beyond the published direct-access list.
+
+## Read-only state action
+
+`samsung_ip_control.read_state` sends one published read-only method without parameters and returns the TV's raw answer. It exists for exploring how a model behaves and for compatibility reports. It cannot change the TV, because it accepts only the methods below and never sends a parameter.
+
+```yaml
+action: samsung_ip_control.read_state
+target:
+  entity_id: remote.samsung_tv_remote
+data:
+  method: directChannelControl
+response_variable: answer
+```
+
+| Method | Answer |
+| --- | --- |
+| `getTVStates` | Volume, mute, input, picture size, picture mode, sound mode, and speaker |
+| `getVideoStates` | Contrast, brightness, sharpness, color, and tint |
+| `powerControl` | Power state |
+| `muteControl` | Mute state |
+| `inputSourceControl` | Current input |
+| `directVolumeControl` | Volume |
+| `directChannelControl` | Current tuner channel |
+| `directAccessControl` | Application name, which can lag behind the screen |
+
+The response contains `method` and either `result` or `error_code`. A TV that cannot answer in its current state returns `error_code: -32002`, for example a channel read on an HDMI input. A TV without the method returns `-32601`. Review an answer before sharing it, because `getTVStates` can include the name of a connected speaker.
+
+The integration has no action that sends an arbitrary method or parameter. A new write needs a published contract or repeatable hardware evidence, and then a place in the allowlist.
 
 ## Optional text input
 

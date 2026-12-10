@@ -22,11 +22,12 @@ The integration uses the independent `samsung_ip_control` domain and leaves Home
 ## Highlights
 
 - UI-based setup with stable TV identity, reconfiguration, and token reauthentication.
-- Local polling for power, volume, mute, HDMI source, picture mode, sound mode, and speaker state.
+- Local polling for power, volume, mute, tuner or HDMI source, tuner channel, picture mode, sound mode, and speaker state.
 - Immediate state updates after successful commands, followed by regular polling for reconciliation.
-- A `remote` entity with 52 fixed commands covering navigation, playback, digits, color and channel keys, direct applications, discrete power, exact HDMI selection, volume, and mute.
-- Native media-player play, pause, stop, and allowlisted application launch.
+- A `remote` entity with 53 fixed commands covering navigation, playback, digits, color and channel keys, direct applications, discrete power, tuner and exact HDMI selection, volume, and mute.
+- Native media-player play, pause, stop, absolute volume, tuning by channel number, and allowlisted application launch.
 - A responsive first-party remote card with 39 daily controls, four applications, live state, Number pad, and optional text entry.
+- A read-only action that returns the TV's raw answer to eight published state methods.
 - Privacy-redacted diagnostics and bounded protocol responses.
 - Optional Wake-on-LAN fallback, Harmony bridge, native-card fallback, and AI-assisted setup guide.
 
@@ -59,7 +60,7 @@ HACS installs the integration under `custom_components` and provides future upda
 
 ### Manual installation
 
-1. Download the current [`v1.1.1` release](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.1.1).
+1. Download the current [`v1.2.0` release](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.2.0).
 2. Copy only `custom_components/samsung_ip_control` into the Home Assistant configuration directory under `custom_components`.
 3. Run the configuration check supported by the Home Assistant installation type.
 4. Restart Home Assistant.
@@ -124,7 +125,7 @@ Home Assistant's Emulated Roku listener is an unauthenticated local-network API.
 
 ## Project status
 
-Version [`1.1.1`](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.1.1) is the current release. All 52 allowlisted commands were exercised on the tested setup, with API acceptance and visible TV behavior recorded separately. Wider model and firmware reports are welcome through the repository's compatibility issue form.
+Version [`1.2.0`](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.2.0) is the current release. The 52 commands from release `1.1.0` were exercised on the tested setup, with API acceptance and visible TV behavior recorded separately. The tuner source, absolute volume, and channel tuning added in `1.2.0` have their own [evidence table](docs/COMPATIBILITY.md#tuner-absolute-volume-and-channel-evidence). Wider model and firmware reports are welcome through the repository's compatibility issue form.
 
 ## License
 

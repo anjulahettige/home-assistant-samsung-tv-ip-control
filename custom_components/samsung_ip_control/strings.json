@@ -87,6 +87,15 @@
     },
     "text_input_failed": {
       "message": "The TV did not accept the text-input action. Confirm an on-screen text field is active."
+    },
+    "read_state_failed": {
+      "message": "The TV did not answer the read. Confirm it is reachable and paired."
+    },
+    "invalid_channel": {
+      "message": "Enter a whole channel number from 0 to {maximum}."
+    },
+    "channel_failed": {
+      "message": "The TV did not tune to the channel. Confirm it is reachable and the tuner has stored channels."
     }
   },
   "services": {
@@ -101,6 +110,16 @@
         "submit": {
           "name": "Finish input",
           "description": "Ends the TV text-input sequence after setting the text. Application behavior varies."
+        }
+      }
+    },
+    "read_state": {
+      "name": "Read TV state",
+      "description": "Sends one of Samsung's published read-only methods without parameters and returns the TV's raw answer. It cannot change the TV.",
+      "fields": {
+        "method": {
+          "name": "Method",
+          "description": "The read-only method to send."
         }
       }
     }

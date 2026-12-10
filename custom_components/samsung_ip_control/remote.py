@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SamsungIPControlConfigEntry, SamsungIPControlRuntimeData
+from .client import SamsungIPControlError
 from .const import DOMAIN, REMOTE_COMMANDS
 from .entity import SamsungIPControlEntity
 from .text_client import (
@@ -93,6 +94,21 @@ class SamsungIPControlRemote(SamsungIPControlEntity, RemoteEntity):
                 translation_domain=DOMAIN,
                 translation_key="text_input_failed",
             ) from None
+
+    async def async_read_state(self, method: str) -> dict[str, object]:
+        """Return the TV's raw answer to one allowlisted read-only method."""
+        try:
+            result = await self._client.async_read(method)
+        except SamsungIPControlError as ex:
+            # A rejection code is an answer in itself when exploring a model.
+            code = getattr(ex, "code", None)
+            if code is None:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="read_state_failed",
+                ) from None
+            return {"method": method, "error_code": code}
+        return {"method": method, "result": result}
 
     async def async_turn_off(self, **kwargs: object) -> None:
         await self._client.async_power_off()

@@ -59,7 +59,7 @@ remote.samsung_tv_remote
 
 Replace those IDs in every dashboard and automation example.
 
-The remote entity publishes 52 commands in its `supported_commands` attribute. The media player exposes native play, pause, stop, and allowlisted app-launch actions. Review [COMMANDS.md](COMMANDS.md) before enabling model-dependent keys or applications.
+The remote entity publishes 53 commands in its `supported_commands` attribute. The media player exposes native play, pause, stop, absolute volume, channel-number, and allowlisted app-launch actions. Review [COMMANDS.md](COMMANDS.md) before enabling model-dependent keys or applications.
 
 ## Enable optional local text input
 

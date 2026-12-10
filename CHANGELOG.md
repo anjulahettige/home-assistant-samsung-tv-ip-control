@@ -2,6 +2,23 @@
 
 All notable changes to Samsung TV IP Control are documented here.
 
+## [1.2.0] - 2026-12-11
+
+### Integration
+
+- Added the TV tuner as a source. `TV` is in the media player's source list and `tv` is a remote command, so live TV is reachable again after an application or Samsung Home takes the screen ([#43](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/43)).
+- Added absolute volume. The media player supports `media_player.volume_set` through Samsung's `directVolumeControl`.
+- Added tuning by channel number through `media_player.play_media` with media type `channel`. The TV rejects a channel number sent alone, so the integration reads the tuner's current analog or digital and air or cable selection and sends it with the new number.
+- Added `channel` and `channel_type` attributes to the media player, read with each poll while the TV reports the tuner as its input.
+- Added the `samsung_ip_control.read_state` action. It sends one of eight published read-only methods without parameters and returns the TV's raw answer, which helps when reporting how another model behaves.
+- The remote now exposes 53 commands.
+
+### Maintenance
+
+- Updated the Home Assistant test pin to `2026.12.0` and Ruff to `0.17.6`.
+- Updated the CodeQL actions to `4.39.3`, `actions/setup-python` to `7.1.0`, and the pinned Hassfest action.
+- Python CI jobs now run on Ubuntu 24.04, which still provides Python `3.14.2`.
+
 ## [1.1.1] - 2026-10-21
 
 ### Integration

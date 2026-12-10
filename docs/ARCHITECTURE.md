@@ -63,13 +63,17 @@ Every response must use JSON-RPC `2.0` and match the request ID. Response bodies
 
 ### Media player
 
-The media player exposes power, volume steps, explicit mute, HDMI source selection, play, pause, stop, allowlisted app launching, and polled TV state. App launch uses the native `play_media` action with media type `app`.
+The media player exposes power, volume steps, absolute volume, explicit mute, tuner and HDMI source selection, play, pause, stop, tuning by channel number, allowlisted app launching, and polled TV state. App launch uses the native `play_media` action with media type `app`, and tuning uses media type `channel`.
+
+Tuning reads the tuner's current channel first, because `directChannelControl` rejects a channel number sent without its analog or digital and air or cable selection. The request reuses both values and the number type the TV reported. When no channel is readable, the client selects the tuner once and reads again before failing.
 
 ### Remote
 
-The remote exposes a fixed 52-command allowlist derived from Samsung's published Consumer IP command sheets. It covers all published remote-key values, the older Ambient key, channel buttons, fixed direct-access apps, and the established discrete controls. Unknown commands, arbitrary app names, and unsupported media types are rejected before any request reaches the TV.
+The remote exposes a fixed 53-command allowlist derived from Samsung's published Consumer IP command sheets. It covers all published remote-key values, the older Ambient key, channel buttons, fixed direct-access apps, and the established discrete controls. Unknown commands, arbitrary app names, and unsupported media types are rejected before any request reaches the TV.
 
-When independently paired, the remote also accepts the integration-specific `samsung_ip_control.send_text` entity action. Text is outside the 52-command Consumer IP allowlist because Samsung publishes no text method for port `1516`. The action uses port `8002` and sets one complete field snapshot of up to 200 printable characters. An empty snapshot clears the active field. The action can optionally end the sequence. Keep secrets out of this action because Home Assistant service data and automation traces can retain full and partial values.
+When independently paired, the remote also accepts the integration-specific `samsung_ip_control.send_text` entity action. Text is outside the 53-command Consumer IP allowlist because Samsung publishes no text method for port `1516`. The action uses port `8002` and sets one complete field snapshot of up to 200 printable characters. An empty snapshot clears the active field. The action can optionally end the sequence. Keep secrets out of this action because Home Assistant service data and automation traces can retain full and partial values.
+
+The remote also accepts the `samsung_ip_control.read_state` entity action. It sends one of eight published read-only methods without parameters and returns the raw result, or the TV's rejection code. The method list is fixed in the integration and the action has no parameter field, so it cannot write.
 
 The first-party card calls `POST /api/samsung_ip_control/sensitive_text` through Home Assistant's authenticated frontend API. The handler rejects missing or oversized bodies before JSON parsing, checks entity-control permission, resolves only a `samsung_ip_control` entity and config entry, validates at most 200 printable characters, sends through the existing pinned text client, and returns only a success flag or generic error. It marks every response `Cache-Control: no-store`. It does not call `hass.services`, fire `EVENT_CALL_SERVICE`, create an automation or script trace, update entity state, echo the entered text, or log text. HTTPS is required between browser and Home Assistant for secrets; the current value still exists transiently in trusted runtime memory and on the TV.
 
@@ -81,7 +85,7 @@ Diagnostics redact both tokens, both certificate fingerprints, the serial, TV ad
 
 The integration declares Home Assistant's built-in `http` component as a manifest dependency and serves one static JavaScript module from `/samsung_ip_control_static/samsung-ip-remote-card.js`. The file is public like other Home Assistant frontend resources and contains only fixed UI code. It contains no configuration, token, address, device identity, or entered text.
 
-Users register the module once through Home Assistant's dashboard Resources UI. The card accepts only a media-player entity ID, a remote entity ID, and an optional display name. Its buttons are compiled from a focused 39-command subset of the fixed 52-command backend allowlist and cannot submit arbitrary command names. Advanced users can call the omitted allowlisted commands through standard Home Assistant actions. The card calls those actions through the authenticated frontend session.
+Users register the module once through Home Assistant's dashboard Resources UI. The card accepts only a media-player entity ID, a remote entity ID, and an optional display name. Its buttons are compiled from a focused 39-command subset of the fixed 53-command backend allowlist and cannot submit arbitrary command names. Advanced users can call the omitted allowlisted commands through standard Home Assistant actions. The card calls those actions through the authenticated frontend session.
 
 The text field is transient browser state. The card does not create a helper, write local or session storage, place text in an entity state, log the value, or retain a last-synchronized plaintext property. Every browser `input` event queues the complete current value through the private no-store API endpoint; Backspace, selection replacement, paste, and clearing need no separate protocol path. A serialized promise chain preserves every edit in order. The card clears its DOM value on blur and unload and has no Send, Finish input, or synchronization toggle. It displays an HTTP warning because sensitive values require HTTPS between the browser and Home Assistant.
 
@@ -89,7 +93,7 @@ The text field is transient browser state. The card does not create a helper, wr
 
 The coordinator polls the TV every ten seconds. That interval alone is too slow for a remote, because the TV acts on a button in well under a second, so the integration also publishes what a command is known to have done as soon as the command succeeds. The next poll replaces every published value, so a rejected or ignored command self-corrects within one interval rather than sticking.
 
-Commands deliberately do not request a refresh afterwards. Every TV request is serialized behind one lock, and a poll is two round trips, so forcing a refresh after each command made the next button press wait for both. Publishing the known result locally costs no I/O and needs no poll, and the scheduled interval reconciles.
+Commands deliberately do not request a refresh afterwards. Every TV request is serialized behind one lock, and a poll is two round trips, or three while the tuner is the input, so forcing a refresh after each command made the next button press wait for both. Publishing the known result locally costs no I/O and needs no poll, and the scheduled interval reconciles.
 
 Publishing also bypasses `async_set_updated_data`, which resets the refresh timer. Going through it meant a press every few seconds postponed the reconciling poll indefinitely, so optimistic values could drift with nothing ever correcting them. The coordinator sets its data and notifies listeners directly, leaving the schedule alone. Availability stays with the poll, because a command cannot vouch for a reading it never took.
 
@@ -98,13 +102,20 @@ Commands publish these values ahead of the poll:
 | Command | Published immediately |
 | --- | --- |
 | `power_on` | Power on, surface `Home` |
-| `power_off` | Power off, surface cleared |
-| `hdmi_1` to `hdmi_4` | The selected input, surface cleared |
+| `power_off` | Power off, surface and channel cleared |
+| `tv` | The tuner input, surface cleared |
+| `hdmi_1` to `hdmi_4` | The selected input, surface and channel cleared |
 | `home` | Surface `Home` |
 | `app_*` | The application's surface name, input unchanged |
 | `back`, `exit` | Surface cleared |
 | `mute` | The inverted mute state |
 | `volume_up`, `volume_down` | One step of Samsung's 0-100 scale |
+| `media_player.volume_set` | The requested level, and mute cleared when it was set |
+| `media_player.play_media` with a channel | The channel number, the tuner input, surface cleared |
+
+### Channel polling
+
+The poll reads `directChannelControl` after `getTVStates` only while the TV reports `TV` as its input, so an HDMI input costs no extra request. Selecting an HDMI input or powering off clears the published channel at once. The reading is supplementary: a TV that answers `-32002` reports an empty channel and keeps its other state, and a TV that answers `-32601` for a missing method is not asked again until the integration reloads.
 
 ### Surface tracking
 

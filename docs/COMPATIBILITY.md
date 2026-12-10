@@ -15,11 +15,14 @@ The integration uses these methods:
 - `getTVStates`
 - `getDeviceInformation`
 - `volumeUpDnControl`
+- `directVolumeControl`
 - `channelUpDnControl`
+- `directChannelControl`
 - `muteControl`
 - `inputSourceControl`
 - `remoteKeyControl`
 - `directAccessControl`
+- `getVideoStates`, through the read-only state action only
 
 Optional text input has a second compatibility boundary. The TV must expose the secure `samsung.remote.control` WebSocket endpoint, normally on TCP port `8002`, advertise IME synchronization, complete its own authorization prompt, and accept these message types:
 
@@ -44,7 +47,7 @@ The worksheet does not map either group to this project's tested port `1516`. Po
 | --- | --- | --- |
 | Home Assistant | `2026.8.2` | Pass |
 | Installation | Home Assistant Container with host networking | Pass |
-| Consumer IP command surface | 52 allowlisted commands | API and physical results recorded separately below |
+| Consumer IP command surface | 53 allowlisted commands | API and physical results recorded separately below |
 | Samsung model identifier | `25_RSM_QD` | Pass |
 | Samsung firmware | `T-RSMFDEUC-0090-1296.8` | Pass |
 | Samsung endpoint | Local HTTPS JSON-RPC, port `1516` | Pass |
@@ -57,7 +60,7 @@ The tested Home Assistant instance ran on Unraid. The integration has no Unraid 
 
 ## Acceptance summary
 
-All 52 allowlisted commands were invoked on the tested TV on 2026-08-22. Power, volume, mute, discrete HDMI selection, navigation, playback keys, digits, feature keys, channel keys, Browser, Netflix, Prime Video, and YouTube received successful API responses. The starting power, HDMI, volume, mute, and Harmony activity were restored after the run.
+The 52 commands in release `1.1.0` were invoked on the tested TV on 2026-08-22. The `tv` command, absolute volume, and channel tuning were added later and are recorded under [tuner, absolute volume, and channel evidence](#tuner-absolute-volume-and-channel-evidence). Power, volume, mute, discrete HDMI selection, navigation, playback keys, digits, feature keys, channel keys, Browser, Netflix, Prime Video, and YouTube received successful API responses. The starting power, HDMI, volume, mute, and Harmony activity were restored after the run.
 
 API acceptance and visible TV behavior are recorded separately because screen-dependent keys and applications can accept a command without performing a visible action. Play, Pause, Fast Forward, Rewind, Number pad input, Netflix launch, and YouTube launch received physical confirmation. YouTube accepted Stop while continuing playback. Vudu, Pandora, and Hulu were unavailable on the tested setup. Toggle wake from off remains unconfirmed, so automations should use discrete power commands.
 
@@ -80,6 +83,20 @@ Optional text input paired separately and synchronized complete values, replacem
 | `app_browser`, `app_amazon` | Live state pass | Each request succeeded and reported Browser or Prime Video as the integration surface. |
 | `app_netflix`, `app_youtube` | Physical pass | Each app has visible launch confirmation; both also passed the current API run. |
 | `app_vudu`, `app_vudu_alt`, `app_pandora`, `app_hulu` | Unsupported on tested setup | The installed-app or regional route was unavailable, or the TV returned `-32002`. |
+
+### Tuner, absolute volume, and channel evidence
+
+Two sets supplied the evidence for release `1.2.0`. The tested TV is the project's `25_RSM_QD` set, which reported model identifier `25_RSM_QD_NEW_T10` and firmware `T-RSMFDEUC-0100-2104.0` on 2026-12-11. It has no stored tuner channels. The reported TV is a 2024 QN85D with model identifier `24_PTM_QTV_T09` and firmware `T-PTMDDEUC-0090-2130.0`, described in [#43](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/43).
+
+| Control | Tested TV | Reported QN85D |
+| --- | --- | --- |
+| `tv` and the `TV` source | Live state pass. The request succeeded from HDMI 1 and both `inputSourceControl` and `getTVStates` then reported `TV`. | Physical pass. The set left Netflix for the tuner. |
+| `media_player.volume_set` | Live state pass. The level moved 15 to 17 to 15 and cleared mute. A level of 101 returned `-32002`. A request in standby succeeded without changing the level, and a level sent within a few seconds of an input change was applied late or not at all. | Physical pass with a dashboard slider. |
+| Channel number | API only. A request with all three parameters passed validation as an integer and as a string, then returned `-32002` because no channel is stored. A channel number sent alone returned `-32602`. | Physical pass for channels 1 to 4 and from Netflix, in about two seconds. |
+| `channel` attribute | The read returned `-32002` in standby, on HDMI 1, and on the empty tuner. | Pass. The read keeps the last tuner channel while an application is open. |
+| `read_state` methods | All eight methods answered. | `directVolumeControl`, `directChannelControl`, and `directAccessControl` answered. |
+
+Tuning from an HDMI input and major and minor channel pairs have no hardware confirmation.
 
 ## Reporting another model
 

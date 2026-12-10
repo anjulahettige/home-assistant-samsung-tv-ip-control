@@ -11,9 +11,12 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .client import (
+    ERROR_METHOD_NOT_FOUND,
     SamsungIPControlAuthError,
     SamsungIPControlClient,
     SamsungIPControlError,
+    SamsungIPControlProtocolError,
+    channel_from_api,
     mute_from_api,
     source_from_api,
 )
@@ -22,11 +25,14 @@ from .const import (
     APP_SURFACES,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    SOURCE_TV,
     SURFACE_HOME,
     VOLUME_STEP,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+NO_CHANNEL: dict[str, Any] = {"channel": None, "channel_type": None}
 
 
 class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -44,13 +50,18 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.device_information: dict[str, str] = {}
         self._surface: str | None = None
         self._surface_source: str | None = None
+        self._channel_supported = True
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             powered_on = await self.client.async_get_power()
             states: dict[str, Any] = {}
+            channel: dict[str, Any] = {}
             if powered_on:
                 states = await self.client.async_get_states()
+                channel = await self._async_get_channel(
+                    source_from_api(states.get("inputSource"))
+                )
             if not self.device_information:
                 self.device_information = (
                     await self.client.async_get_device_information()
@@ -81,16 +92,34 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._surface = None
             self._surface_source = None
 
+        channel_type = channel.get("atvDtv")
         return {
             "power": powered_on,
             "volume_level": volume_level,
             "muted": mute_from_api(states.get("mute")),
             "source": source,
             "surface": self._surface,
+            "channel": channel_from_api(channel.get("channelNum")),
+            "channel_type": channel_type if isinstance(channel_type, str) else None,
             "picture_mode": states.get("pictureMode"),
             "sound_mode": states.get("soundMode"),
             "speaker": states.get("speakerSelect"),
         }
+
+    async def _async_get_channel(self, source: str | None) -> dict[str, Any]:
+        """Read the tuner channel while the tuner is the input.
+
+        The channel is a supplementary reading, so a TV that rejects the read
+        still reports its other state, and a TV without the method is asked once.
+        """
+        if not self._channel_supported or source != SOURCE_TV:
+            return {}
+        try:
+            return await self.client.async_get_channel() or {}
+        except SamsungIPControlProtocolError as ex:
+            if ex.code == ERROR_METHOD_NOT_FOUND:
+                self._channel_supported = False
+            return {}
 
     @callback
     def _async_publish(self, data: dict[str, Any]) -> None:
@@ -134,14 +163,19 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             surface = SURFACE_HOME
         elif command == "power_off":
             changes["power"] = False
+            changes.update(NO_CHANNEL)
             surface = None
         elif command == "home":
             surface = SURFACE_HOME
         elif command.startswith("app_"):
             app = command.removeprefix("app_")
             surface = APP_SURFACES.get(f"app_{APP_ALIASES.get(app, app)}")
+        elif command == "tv":
+            changes["source"] = SOURCE_TV
+            surface = None
         elif command.startswith("hdmi_") and command[-1:] in "1234":
             changes["source"] = f"HDMI {command[-1]}"
+            changes.update(NO_CHANNEL)
             surface = None
         elif command in ("back", "exit"):
             # Neither key has a knowable destination, so fall back to the input.
