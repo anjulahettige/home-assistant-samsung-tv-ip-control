@@ -14,14 +14,28 @@ Read [DEPENDENCIES.md](DEPENDENCIES.md) for installation-type, optional Harmony,
 
 ## Choose an installation path
 
+### Home Assistant Marketplace
+
+Home Assistant `2026.11` and newer include the Marketplace, which replaced HACS.
+
+1. Create a Home Assistant backup.
+2. Open **Settings > Marketplace** and select **Add from link**. Home Assistant asks for a GitHub sign-in the first time a repository is added this way.
+3. Enter `https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control` and select **Add**.
+4. Select **Install**.
+5. Restart Home Assistant if it asks, during the approved maintenance window.
+
+[This link](https://my.home-assistant.io/redirect/marketplace_repository/?owner=anjulahettige&repository=home-assistant-samsung-tv-ip-control&category=integration) opens the same step in your own Home Assistant.
+
 ### HACS custom repository
+
+Use HACS on Home Assistant `2026.10` and older.
 
 1. Create a Home Assistant backup.
 2. Open HACS and add `https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control` as a custom repository in the **Integration** category.
 3. Install **Samsung TV IP Control**.
 4. Restart Home Assistant during the approved maintenance window.
 
-HACS installs the repository under `custom_components` and provides update delivery. The integration's runtime remains local and has no HACS frontend dependency.
+Either path installs the repository under `custom_components` and provides update delivery. The integration's runtime remains local and has no Marketplace or HACS frontend dependency.
 
 ### Manual copy
 
@@ -79,6 +93,20 @@ Activate a non-sensitive Samsung system field, such as a suitable field in Setti
 
 The first-party card sends the same complete-value operation automatically for every ordered keyboard edit and has no Send or Finish input control. It uses an authenticated no-store API endpoint instead of the action, bypasses service-call events and traces, stores no last synchronized value, returns no entered text, and clears its DOM field on blur or unload. Test application keyboards independently; the tested YouTube app ignored both this integration and SmartThings text. Enter a password through the card only when the Home Assistant page uses HTTPS and the browser, device keyboard, Home Assistant host, network, reverse proxy, and TV are trusted. The current plaintext remains transiently present in runtime memory while it is being entered and transmitted.
 
+## Enable power-key wake and screen detection
+
+Both options are off by default and neither needs another pairing.
+
+1. Open **Settings > Devices & services > Samsung TV IP Control**.
+2. Select **Configure**.
+3. Enable **Turn on with the power key** when the TV resumes its last input or application after its own remote's power key and opens Samsung Home after Home Assistant's power-on.
+4. Enable **Detect the screen shown on the TV** to have `surface`, `app_id`, and `app_name` follow Samsung Home and six common applications, including changes made with the TV's own remote.
+5. Submit. The integration reloads with the new options.
+
+Screen detection needs the TV's application status service on TCP port `8001` to answer Home Assistant. On a reported set that required Home Assistant to be allowed under the TV's **Device Connection Manager** and to be on the TV's own subnet. The service is unauthenticated plain HTTP; read the [screen-detection boundary](../SECURITY.md#optional-screen-detection-boundary) first.
+
+Check the result with the TV on: open Netflix or YouTube with the TV's own remote and confirm the media player's `app_name` follows within about ten seconds, then press Home and confirm the remote entity's `surface` shows `Home`.
+
 ## Validate before optional layers
 
 In **Developer Tools > Actions**, call `remote.send_command` with a harmless command:
@@ -132,7 +160,7 @@ Reauthentication replaces the token after verifying the pinned certificate and t
 
 1. Review the release notes and security changes.
 2. Create a backup.
-3. Update through HACS or replace the full custom-component directory.
+3. Update through the Marketplace or HACS, or replace the full custom-component directory.
 4. Run the Home Assistant configuration check.
 5. Restart after approval.
 6. Confirm both entities return.
@@ -145,7 +173,7 @@ Reauthentication replaces the token after verifying the pinned certificate and t
 2. Open **Settings > Devices & services**.
 3. Remove the Samsung TV IP Control config entry through its menu.
 4. Restart after approval when removing the custom-component code.
-5. Remove `custom_components/samsung_ip_control` through HACS or the supported file path.
+5. Remove `custom_components/samsung_ip_control` through the Marketplace, HACS, or the supported file path.
 6. Run the configuration check and confirm no automation references remain.
 
 Do not edit registry or config-entry files under `.storage` for installation, reconfiguration, reauthentication, or removal.

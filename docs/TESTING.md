@@ -55,6 +55,10 @@ The base suite uses Python's standard library and does not connect to Home Assis
 - Publishing notifying listeners without going through `async_set_updated_data`, which would reset the refresh timer and let sustained button pressing postpone the reconciling poll indefinitely.
 - Immediate publication of each command's known result for power, input, application surface, mute, and volume, including clamping to the reported range and never inventing a value that was not being reported.
 - Surface tracking resolving application aliases, clearing on `back`, `exit`, and power off, surviving while the polled input holds, and clearing when the polled input moves on its own.
+- The power-key wake pressing the key only after two standby readings, sending nothing to a TV that is on or already waking, never repeating the key while the TV wakes until its guard ends, falling back to the discrete write when the read or the key fails, reporting a rejected token, and leaving the wake before an input command on the discrete write.
+- The application status reader sending no credential, refusing redirects, asking the last visible application first, skipping applications the TV does not have and asking for them again later, and rejecting error statuses, oversized bodies, and non-JSON answers.
+- Screen detection reporting an application or Home opened with the TV's remote, keeping a launched application until the TV has shown it, ignoring Home while a launched application opens, keeping a commanded Home on a TV without the Home picture mode, surviving a refused application read and logging it once, and staying idle in standby.
+- Both optional features staying off until enabled, switching off again, and surviving every branch of the options flow, text pairing included.
 - Stable serial-based config-entry identity.
 - Reauthentication replacing only a rejected token after certificate and serial identity validation.
 - Reconfiguration pairing again after a token rejection, saving the new token and connection details only after certificate and serial identity validation, refusing a different TV, and deferring to an open reauthentication flow.
@@ -156,9 +160,10 @@ Run these tests before dashboards or Harmony. Use **Developer Tools > Actions** 
 13. In the first-party card, type a harmless phrase slowly and then quickly, use Backspace, paste over a selection, edit in the middle, and clear the field. Repeat on a mobile predictive keyboard while its input is still composing. Confirm every visible browser edit automatically reaches the TV in order before Go or Done is pressed, and the final visible value exactly matches the card. Confirm the card has no Send, Finish input, or synchronization-toggle control. Blur the field and unload the card, then confirm its DOM value clears and no plaintext last-value property exists.
 14. Test each third-party application keyboard separately. Record the tested YouTube app as unsupported because it ignores both integration and SmartThings text. Test the same non-sensitive phrase with `submit: true` only in a compatible field and record whether it submits, closes the keyboard, or only ends the IME session.
 15. Wait more than 30 seconds, send another value, and confirm a new authenticated session opens cleanly. Confirm a control character and a value longer than 200 characters are rejected before transmission. Use a harmless dummy value for privacy tests, never a real password, code, token, or personal value.
-16. Test Power On, Power Off, and Power Toggle only with explicit approval. Restore the starting power state with a discrete command.
-17. Restore the starting input, screen or application where practical, volume, mute state, power state, and Harmony activity.
-18. Confirm no unexpected authentication, certificate, protocol, or transport errors appeared.
+16. Test Power On, Power Off, and Power Toggle only with explicit approval. Restore the starting power state with a discrete command. With the power-key wake enabled, also call Power On twice in quick succession from standby and once while the TV is on, and confirm the TV stays on each time.
+17. With screen detection enabled, open an application and Samsung Home with the TV's own remote and confirm `surface` and `app_name` follow within one poll.
+18. Restore the starting input, screen or application where practical, volume, mute state, power state, and Harmony activity.
+19. Confirm no unexpected authentication, certificate, protocol, or transport errors appeared.
 
 Record every command separately. A media-player state update supplies supporting evidence. The visible and audible TV result supplies physical evidence.
 

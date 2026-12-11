@@ -89,11 +89,25 @@ The integration publishes each command's known result immediately, with no extra
 
 ## The card shows an HDMI input while Home or an app is on screen
 
-Samsung's `getTVStates` reports only the underlying HDMI input, and keeps reporting it while Samsung Home or an application owns the panel. No local reading distinguishes them, and the set always wakes to Home.
+Samsung's `getTVStates` reports only the underlying HDMI input, and keeps reporting it while Samsung Home or an application owns the panel.
 
 The integration tracks the surface it last commanded and publishes it as the `surface` attribute on the remote entity. The card shows `surface` when one is tracked and falls back to the polled input otherwise. The tracked surface clears when the TV powers off, when the polled input moves on its own, and on `back`, `exit`, HDMI selection, or power off.
 
-Pressing keys on the physical remote to open an app is invisible to the integration, so the card keeps showing the polled input until something it can observe changes. That is a protocol limit, not a fault.
+By default, an application opened with the TV's own remote is invisible to the integration, so the card keeps showing the polled input. Enable **Detect the screen shown on the TV** under **Configure** to have Samsung Home and six common applications reported from the TV itself.
+
+## Screen detection is enabled but no application is reported
+
+- Confirm the application is one of the six in the [detected applications list](COMMANDS.md#detected-applications). Another application leaves `app_name` empty.
+- Application IDs can differ by model year and region. The tested TV answered `404` for the listed Disney+ ID. Include the model and the application in a compatibility report when a listed application is installed and never detected.
+- Check the Home Assistant log for a warning that application detection is paused. It is written once when TCP port `8001` on the TV stops answering Home Assistant. A reported set answered `401` until Home Assistant was allowed under the TV's **Device Connection Manager**, and answered only clients on the TV's own subnet.
+- Allow up to one ten-second poll for a change made with the TV's own remote.
+- `Home` is read from the picture mode `Gen_327705`. A model that reports another value on Home still shows `Home` after the `home` command, and does not detect a Home opened with the TV's own remote.
+
+## Turning on opens Samsung Home instead of the last input
+
+The discrete power-on command opens Samsung Home on some sets, while the remote's power key resumes the last input or application. Enable **Turn on with the power key** under **Configure**. The integration then presses that key when the TV reports standby and keeps the discrete command as the fallback. The tested TV opens Home after either wake, so the option changes nothing there. A script that selects an input or launches an application right after turning on needs no change, because that command decides what is shown.
+
+The power key is a toggle. The integration presses it only after the TV reports standby twice, one second apart, so turning on takes about a second longer with the option enabled. On a TV that leaves the network in standby and wakes through Wake-on-LAN, the option roughly doubles the wait before the magic packet is sent, so leave it off there.
 
 ## Channel number is rejected
 

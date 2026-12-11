@@ -25,7 +25,7 @@ from .const import (
     SOURCE_TO_API,
     SOURCE_TV,
 )
-from .coordinator import NO_CHANNEL
+from .coordinator import NO_APP, NO_CHANNEL
 from .entity import SamsungIPControlEntity
 
 PARALLEL_UPDATES = 1
@@ -89,6 +89,14 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
         return self.coordinator.data["source"]
 
     @property
+    def app_id(self) -> str | None:
+        return self.coordinator.data["app_id"]
+
+    @property
+    def app_name(self) -> str | None:
+        return self.coordinator.data["app_name"]
+
+    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
             "channel": self.coordinator.data["channel"],
@@ -131,7 +139,7 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
 
     async def async_select_source(self, source: str) -> None:
         await self._client.async_select_source(source)
-        changes: dict[str, Any] = {"source": source, "surface": None}
+        changes: dict[str, Any] = {"source": source, "surface": None, **NO_APP}
         if source != SOURCE_TV:
             changes.update(NO_CHANNEL)
         self.coordinator.async_apply_local_state(**changes)
@@ -164,7 +172,7 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
                 ) from None
             # A tuned channel is on screen, so the tuner owns the input.
             self.coordinator.async_apply_local_state(
-                source=SOURCE_TV, surface=None, channel=str(channel)
+                source=SOURCE_TV, surface=None, channel=str(channel), **NO_APP
             )
             return
         if media_type not in (MediaType.APP, MediaType.APPS):

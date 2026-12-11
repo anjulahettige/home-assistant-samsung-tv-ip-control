@@ -11,9 +11,12 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .app_client import SamsungAppStateClient
 from .client import SamsungIPControlClient
 from .const import (
     CONF_CERTIFICATE_FINGERPRINT,
+    CONF_POWER_ON_RESUME,
+    CONF_SCREEN_DETECTION,
     CONF_TEXT_INPUT_CERTIFICATE_FINGERPRINT,
     CONF_TEXT_INPUT_ENABLED,
     CONF_TEXT_INPUT_PORT,
@@ -67,8 +70,12 @@ async def async_setup_entry(
         token=entry.data[CONF_TOKEN],
         mac=entry.data.get(CONF_MAC),
         certificate_fingerprint=entry.data[CONF_CERTIFICATE_FINGERPRINT],
+        power_on_resume=entry.options.get(CONF_POWER_ON_RESUME, False),
     )
-    coordinator = SamsungIPControlCoordinator(hass, client)
+    app_client = None
+    if entry.options.get(CONF_SCREEN_DETECTION):
+        app_client = SamsungAppStateClient(hass, entry.data[CONF_HOST])
+    coordinator = SamsungIPControlCoordinator(hass, client, app_client)
     await coordinator.async_config_entry_first_refresh()
 
     text_client = None

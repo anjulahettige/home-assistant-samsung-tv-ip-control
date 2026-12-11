@@ -1,13 +1,15 @@
 {
   "domain": "samsung_ip_control",
   "name": "Samsung TV IP Control",
+  "categories": ["media_entertainment.tv_streaming"],
   "codeowners": ["@anjulahettige"],
   "config_flow": true,
+  "connectivity": ["network"],
   "dependencies": ["http"],
   "documentation": "https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control",
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues",
   "requirements": [],
-  "version": "1.2.0"
+  "version": "1.3.0"
 }

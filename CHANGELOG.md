@@ -2,6 +2,21 @@
 
 All notable changes to Samsung TV IP Control are documented here.
 
+## [1.3.0] - 2026-12-11
+
+### Integration
+
+- Added an optional power-key wake. With **Turn on with the power key** enabled under **Configure**, `power_on` presses the remote's power key when the TV reports standby, so a set that resumes its last input or application after that key does so from Home Assistant ([#43](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/43)). The key is a toggle, so it is sent only after two standby readings one second apart and never twice within eight seconds. The discrete `powerOn` write stays the fallback when the reading or the key fails, and stays the wake used before an input, application, or channel command.
+- Added optional screen detection. With **Detect the screen shown on the TV** enabled, each poll reads Samsung Home from the TV's picture mode and the visible application from the TV's local application status service on port `8001`, so the `surface` attribute follows changes made with the TV's own remote. Netflix, YouTube, Prime Video, Apple TV, Disney+, and Spotify are recognized.
+- Added the standard `app_id` and `app_name` attributes to the media player. They are filled while screen detection is enabled and a recognized application is visible.
+- Both options are off by default, so an update changes nothing until one is enabled.
+- Declared the Home Assistant Marketplace category and connectivity in the manifest.
+
+### Documentation
+
+- Added installation steps for the Home Assistant Marketplace in Home Assistant `2026.11` and newer. The HACS steps remain for older releases.
+- Recorded that the power key wakes the tested TV from standby, which earlier releases listed as unconfirmed.
+
 ## [1.2.0] - 2026-12-11
 
 ### Integration

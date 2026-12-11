@@ -71,7 +71,7 @@ Optional text input paired separately and synchronized complete values, replacem
 | Commands | Classification | Evidence |
 | --- | --- | --- |
 | `power_on`, `power_off` | Live state pass | The media player changed off and on and reconciled after wake. |
-| `power_toggle` | Pending for wake | Toggle off was observed after a delay. Toggle wake from off was not independently observed. |
+| `power_toggle` | Live state pass | Toggle off was observed after a delay. From standby the key reported power on within about one second on 2026-12-11. |
 | `volume_up`, `volume_down`, `mute` | Live state pass | Volume moved 10% → 11% → 10%; mute moved false → true → false. |
 | `hdmi_1` through `hdmi_4` | Live state pass | Each discrete source reconciled to the requested input. |
 | `up`, `down`, `left`, `right`, `menu`, `home`, `enter`, `back`, `exit` | API pass | Every request succeeded; `home` also reported the Home surface. |
@@ -97,6 +97,18 @@ Two sets supplied the evidence for release `1.2.0`. The tested TV is the project
 | `read_state` methods | All eight methods answered. | `directVolumeControl`, `directChannelControl`, and `directAccessControl` answered. |
 
 Tuning from an HDMI input and major and minor channel pairs have no hardware confirmation.
+
+### Power-key wake and screen detection evidence
+
+The same two sets supplied the evidence for release `1.3.0`. Results for the tested TV were recorded on 2026-12-11 from power, input, picture-mode, and application-status readings. Its screen was not observed during these runs.
+
+| Control | Tested TV | Reported QN85D |
+| --- | --- | --- |
+| Power-key wake | Live state pass. One key press from standby reported power on within about one second. Three turn-on calls in a row sent one key press, and a turn-on call while the TV was on sent nothing. | Reported in #43 with the reporter's own patch: the last tuner channel came up straight away, and a last-used application returned after a short Home screen. Not yet confirmed with this release. |
+| Screen after a power-key wake | The Home picture mode was still reported 24 to 27 seconds after the wake, with HDMI 1 and with the tuner as the last input. No resume was seen on this set. | Resumes the last input or application, as above. |
+| Application status on port `8001` | Netflix, YouTube, Prime Video, Apple TV, and Spotify answered under their names. The Disney+ ID answered `404`, so it is unconfirmed here. `visible` followed a YouTube launch within one second and a switch to Netflix within two, and no application was visible after the Home key. | The reporter's `visible` reading matched the screen in every test, Disney+ and Apple TV included. A client set to Deny in Device Connection Manager, or on another VLAN, received `401`. |
+| Home picture mode | `Gen_327705` on Home and in standby. Applications, the tuner, and HDMI 1 reported the viewer's mode. | `Gen_327705` only on Home, checked in the default picture mode. |
+| Surface detection | Live state pass. Polls reported `Home` after the wake, `YouTube` and `Netflix` after each launch, `Home` after the Home key, and the plain input after selecting HDMI 1. | Not tested with this release. |
 
 ## Reporting another model
 

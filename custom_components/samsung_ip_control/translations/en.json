@@ -53,15 +53,19 @@
   "options": {
     "step": {
       "init": {
-        "title": "Optional local text input",
-        "description": "Text input uses the TV's separate local WebSocket remote service and separate authorization token. It does not use SmartThings or the cloud.",
+        "title": "Optional local features",
+        "description": "Every option stays on the local network and none uses SmartThings or the cloud. Text input uses the TV's separate local WebSocket remote service and separate authorization token.",
         "data": {
           "text_input_enabled": "Enable text input",
           "text_input_port": "Text-input WebSocket port",
-          "pair_text_input_again": "Pair text input again"
+          "pair_text_input_again": "Pair text input again",
+          "power_on_resume": "Turn on with the power key",
+          "screen_detection": "Detect the screen shown on the TV"
         },
         "data_description": {
-          "pair_text_input_again": "Request a new local WebSocket token and trust the TV's current text-input certificate."
+          "pair_text_input_again": "Request a new local WebSocket token and trust the TV's current text-input certificate.",
+          "power_on_resume": "Wakes the TV the way its own remote does, so models that resume the last input or application do so. Turning on takes about a second longer, and the discrete power-on command remains the fallback.",
+          "screen_detection": "Reads the Home screen and six common applications from the TV, including changes made with its own remote. Application status comes from the TV's unauthenticated local HTTP service on port 8001."
         }
       },
       "text_pair": {

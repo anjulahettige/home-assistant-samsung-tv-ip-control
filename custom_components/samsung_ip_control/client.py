@@ -9,6 +9,7 @@ import http.client
 import json
 import socket
 import ssl
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from .const import (
@@ -41,6 +42,12 @@ ERROR_NOT_APPLICABLE = -32002
 ERROR_METHOD_NOT_FOUND = -32601
 # The tuner needs a moment after an input change before it reports a channel.
 TUNER_SETTLE_SECONDS = 2
+# A set woken by the power key reports standby for about a second, and a second
+# key press in that time would turn it off again.
+POWER_KEY_GUARD_SECONDS = 8
+# A set that something else is waking reports standby for the same moment, so
+# standby has to hold across this pause before the toggle key is sent.
+POWER_KEY_CONFIRM_SECONDS = 1
 
 
 class SamsungIPControlError(Exception):
@@ -121,12 +128,16 @@ class SamsungIPControlClient:
         token: str | None = None,
         mac: str | None = None,
         certificate_fingerprint: str | None = None,
+        power_on_resume: bool = False,
     ) -> None:
         self._hass = hass
         self.host = host
         self.port = port
         self._token = token
         self.mac = normalize_mac(mac) if mac else None
+        self.power_on_resume = power_on_resume
+        self._power_key_lock = asyncio.Lock()
+        self._power_key_sent_at: float | None = None
         self._certificate_fingerprint = (
             self._normalize_certificate_fingerprint(certificate_fingerprint)
             if certificate_fingerprint
@@ -176,7 +187,44 @@ class SamsungIPControlClient:
         return state == "powerOn"
 
     async def async_power_on(self) -> None:
-        """Request power-on without blocking while the panel wakes.
+        """Request power-on without blocking while the panel wakes."""
+        if self.power_on_resume and await self._async_press_power_from_standby():
+            return
+        await self._async_send_power_on()
+
+    async def _async_press_power_from_standby(self) -> bool:
+        """Wake the TV like its remote does, and report whether that was possible.
+
+        Some sets resume their last source after the power key and open Home
+        after powerOn. The key is a toggle, so it is sent only after the TV
+        reports standby twice, and any failure leaves power-on to the discrete
+        write.
+        """
+        async with self._power_key_lock:
+            sent_at = self._power_key_sent_at
+            if sent_at is not None and monotonic() - sent_at < POWER_KEY_GUARD_SECONDS:
+                return True
+            try:
+                if await self._async_confirm_standby():
+                    await self._async_request(
+                        "remoteKeyControl", {"remoteKey": "power"}
+                    )
+                    self._power_key_sent_at = monotonic()
+            except SamsungIPControlAuthError:
+                raise
+            except SamsungIPControlError:
+                return False
+            return True
+
+    async def _async_confirm_standby(self) -> bool:
+        """Report standby only when two readings a moment apart agree."""
+        if await self.async_get_power():
+            return False
+        await asyncio.sleep(POWER_KEY_CONFIRM_SECONDS)
+        return not await self.async_get_power()
+
+    async def _async_send_power_on(self) -> None:
+        """Send the discrete power-on write, with Wake-on-LAN as its fallback.
 
         The IP write has to be attempted first. Wake-on-LAN alone does not wake
         the tested set, so treating a configured MAC as a shortcut past
@@ -198,6 +246,7 @@ class SamsungIPControlClient:
     async def async_power_off(self) -> None:
         """Turn the TV fully off."""
         await self._async_request("powerControl", {"power": "powerOff"})
+        self._power_key_sent_at = None
 
     async def async_get_states(self) -> dict[str, Any]:
         """Return the local TV state snapshot."""
@@ -378,7 +427,9 @@ class SamsungIPControlClient:
             await asyncio.sleep(4)
         else:
             if not power_on:
-                await self.async_power_on()
+                # An input or application command follows, so the wake stays
+                # on the discrete write whatever the power-on preference is.
+                await self._async_send_power_on()
                 await asyncio.sleep(4)
 
     async def async_run_remote_command(self, command: str) -> None:

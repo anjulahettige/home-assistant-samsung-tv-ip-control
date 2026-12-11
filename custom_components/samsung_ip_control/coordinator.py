@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from time import monotonic
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .app_client import SamsungAppStateClient, SamsungAppStateError
 from .client import (
     ERROR_METHOD_NOT_FOUND,
     SamsungIPControlAuthError,
@@ -22,9 +24,11 @@ from .client import (
 )
 from .const import (
     APP_ALIASES,
+    APP_STATE_IDS,
     APP_SURFACES,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    HOME_PICTURE_MODE,
     SOURCE_TV,
     SURFACE_HOME,
     VOLUME_STEP,
@@ -33,12 +37,20 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 NO_CHANNEL: dict[str, Any] = {"channel": None, "channel_type": None}
+NO_APP: dict[str, Any] = {"app_id": None, "app_name": None}
+# A launched application needs a moment to replace Home on the screen.
+LAUNCH_GRACE_SECONDS = 15
 
 
 class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Poll local state without performing I/O in entity properties."""
 
-    def __init__(self, hass: HomeAssistant, client: SamsungIPControlClient) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        client: SamsungIPControlClient,
+        app_client: SamsungAppStateClient | None = None,
+    ) -> None:
         super().__init__(
             hass,
             logger=_LOGGER,
@@ -47,9 +59,15 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             always_update=False,
         )
         self.client = client
+        self.app_client = app_client
         self.device_information: dict[str, str] = {}
         self._surface: str | None = None
         self._surface_source: str | None = None
+        # True once the TV itself has reported the tracked surface on screen.
+        self._surface_seen = False
+        self._surface_commanded_at: float | None = None
+        self._home_mode_seen = False
+        self._app_read_failed = False
         self._channel_supported = True
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -57,11 +75,22 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             powered_on = await self.client.async_get_power()
             states: dict[str, Any] = {}
             channel: dict[str, Any] = {}
+            app_id: str | None = None
+            app_known = False
             if powered_on:
                 states = await self.client.async_get_states()
                 channel = await self._async_get_channel(
                     source_from_api(states.get("inputSource"))
                 )
+                if self.app_client is not None:
+                    try:
+                        app_id = await self.app_client.async_get_visible_app()
+                        app_known = True
+                    except SamsungAppStateError as ex:
+                        # The reading is supplementary and can be refused.
+                        self._log_app_read(str(ex))
+                    else:
+                        self._log_app_read(None)
             if not self.device_information:
                 self.device_information = (
                     await self.client.async_get_device_information()
@@ -91,6 +120,10 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         elif self._surface is not None and source != self._surface_source:
             self._surface = None
             self._surface_source = None
+        if powered_on and self.app_client is not None:
+            self._detect_surface(
+                source, states.get("pictureMode"), app_id, app_known=app_known
+            )
 
         channel_type = channel.get("atvDtv")
         return {
@@ -99,12 +132,71 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "muted": mute_from_api(states.get("mute")),
             "source": source,
             "surface": self._surface,
+            "app_id": app_id,
+            "app_name": APP_STATE_IDS.get(app_id) if app_id else None,
             "channel": channel_from_api(channel.get("channelNum")),
             "channel_type": channel_type if isinstance(channel_type, str) else None,
             "picture_mode": states.get("pictureMode"),
             "sound_mode": states.get("soundMode"),
             "speaker": states.get("speakerSelect"),
         }
+
+    def _log_app_read(self, failure: str | None) -> None:
+        """Log a refused application read once, and its recovery once."""
+        if failure is not None and not self._app_read_failed:
+            _LOGGER.warning(
+                "Application detection is paused because the TV's application "
+                "status service on port 8001 did not answer: %s",
+                failure,
+            )
+        elif failure is None and self._app_read_failed:
+            _LOGGER.info("The TV's application status service answers again")
+        self._app_read_failed = failure is not None
+
+    def _detect_surface(
+        self,
+        source: str | None,
+        picture_mode: Any,
+        app_id: str | None,
+        *,
+        app_known: bool,
+    ) -> None:
+        """Replace the commanded surface with what the TV reports on screen.
+
+        A commanded surface is kept until the TV has shown it once, because an
+        application takes a moment to appear after its launch command. From
+        then on its disappearance clears it. The Home picture mode is trusted
+        to rule Home out only after this TV has reported it at least once.
+        """
+        if picture_mode == HOME_PICTURE_MODE:
+            self._home_mode_seen = True
+        # Home stays on screen for a moment while a launched application opens.
+        launching = (
+            self._surface not in (None, SURFACE_HOME)
+            and not self._surface_seen
+            and self._surface_commanded_at is not None
+            and monotonic() - self._surface_commanded_at < LAUNCH_GRACE_SECONDS
+        )
+        detected: str | None = None
+        if app_id is not None:
+            detected = APP_STATE_IDS[app_id]
+        elif picture_mode == HOME_PICTURE_MODE and not launching:
+            detected = SURFACE_HOME
+
+        if detected is not None:
+            self._surface = detected
+            self._surface_source = source
+            self._surface_seen = True
+            return
+        if self._surface is None:
+            return
+        if self._surface == SURFACE_HOME:
+            gone = self._home_mode_seen and isinstance(picture_mode, str)
+        else:
+            gone = self._surface_seen and app_known
+        if gone:
+            self._surface = None
+            self._surface_source = None
 
     async def _async_get_channel(self, source: str | None) -> dict[str, Any]:
         """Read the tuner channel while the tuner is the input.
@@ -141,6 +233,8 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if "surface" in changes:
             self._surface = changes["surface"]
             self._surface_source = changes.get("source", self.data.get("source"))
+            self._surface_seen = False
+            self._surface_commanded_at = monotonic()
         self._async_publish({**self.data, **changes})
 
     @callback
@@ -158,27 +252,34 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         surface = self._surface
 
         if command == "power_on":
-            # The set always returns to Home when it wakes.
             changes["power"] = True
-            surface = SURFACE_HOME
+            if not self.client.power_on_resume:
+                # The discrete power-on write opens Home on the tested TV.
+                surface = SURFACE_HOME
         elif command == "power_off":
             changes["power"] = False
             changes.update(NO_CHANNEL)
+            changes.update(NO_APP)
             surface = None
         elif command == "home":
+            changes.update(NO_APP)
             surface = SURFACE_HOME
         elif command.startswith("app_"):
             app = command.removeprefix("app_")
+            changes.update(NO_APP)
             surface = APP_SURFACES.get(f"app_{APP_ALIASES.get(app, app)}")
         elif command == "tv":
             changes["source"] = SOURCE_TV
+            changes.update(NO_APP)
             surface = None
         elif command.startswith("hdmi_") and command[-1:] in "1234":
             changes["source"] = f"HDMI {command[-1]}"
             changes.update(NO_CHANNEL)
+            changes.update(NO_APP)
             surface = None
         elif command in ("back", "exit"):
             # Neither key has a knowable destination, so fall back to the input.
+            changes.update(NO_APP)
             surface = None
         elif command == "mute":
             muted = self.data.get("muted")
@@ -193,6 +294,8 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if surface != self._surface:
             self._surface = surface
             self._surface_source = changes.get("source", self.data.get("source"))
+            self._surface_seen = False
+            self._surface_commanded_at = monotonic()
         changes["surface"] = self._surface
 
         self._async_publish({**self.data, **changes})
