@@ -12,6 +12,8 @@ CONF_TEXT_INPUT_ENABLED = "text_input_enabled"
 CONF_TEXT_INPUT_PORT = "text_input_port"
 CONF_TEXT_INPUT_TOKEN = "text_input_token"
 CONF_TEXT_INPUT_CERTIFICATE_FINGERPRINT = "text_input_certificate_fingerprint"
+CONF_POWER_ON_RESUME = "power_on_resume"
+CONF_SCREEN_DETECTION = "screen_detection"
 DEFAULT_NAME = "Samsung TV"
 DEFAULT_PORT = 1516
 DEFAULT_SCAN_INTERVAL = 10
@@ -99,6 +101,23 @@ APP_SURFACES = {
     "app_pandora": "Pandora",
     "app_youtube": "YouTube",
     "app_hulu": "Hulu",
+}
+
+# Samsung reports this picture mode only while its Home screen is displayed,
+# whatever picture mode the viewer selected for inputs and applications.
+HOME_PICTURE_MODE = "Gen_327705"
+
+# The TV's application status endpoint answers plain HTTP without a token.
+DEFAULT_APP_STATE_PORT = 8001
+
+# Tizen application IDs for the status endpoint, with the surface name shown.
+APP_STATE_IDS = {
+    "3201907018807": "Netflix",
+    "111299001912": "YouTube",
+    "3201910019365": "Prime Video",
+    "3201807016597": "Apple TV",
+    "3201901017640": "Disney+",
+    "3201606009684": "Spotify",
 }
 
 # Samsung's volume scale is 0-100 and its step buttons move exactly one unit.

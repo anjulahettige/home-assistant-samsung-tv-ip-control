@@ -52,6 +52,8 @@ Prefer `power_on` and `power_off` in automations because they are deterministic.
 
 A set in standby often answers `power_on` with error `-32002` while still waking. The integration absorbs that code and sends Wake-on-LAN as a fallback when a MAC is configured, so an automation is not told a working command failed. The call returns without waiting for the panel; power and the `Home` surface are published locally and the next poll confirms. See [state reporting](ARCHITECTURE.md#state-reporting) for the values each command publishes ahead of the next poll, and for the `surface` attribute that reports Samsung Home and launched applications.
 
+With **Turn on with the power key** enabled under **Configure**, `power_on` presses the `power` key when the TV reports standby and keeps the discrete command as its fallback. It stays deterministic: a TV that is already on receives nothing. Enable it for a set that resumes its last input or application after the remote's power key. See [power-key wake](ARCHITECTURE.md#power-key-wake).
+
 ## Playback keys
 
 | Home Assistant command | Samsung remote-key value |
@@ -130,6 +132,21 @@ Set an exact volume with `media_player.volume_set`. Home Assistant's 0.0 to 1.0 
 App launch uses `directAccessControl` with Samsung's `applicationName` parameter. The two Vudu values are retained because Samsung publishes both case variants. `Prime Video`, `Amazon Prime`, and `Amazon Prime Video` are accepted aliases for the `amazon` media ID.
 
 Samsung's 2023 sheet also names a newer First Screen App Control by application name for 2021-forward TVs, but the public sheet does not provide its JSON-RPC method or parameter contract. This integration does not send a guessed method or accept arbitrary application names. A future implementation needs an official contract or a sanitized, repeatable hardware trace before it can safely expand beyond the published direct-access list.
+
+## Detected applications
+
+With **Detect the screen shown on the TV** enabled under **Configure**, the media player's `app_id` and `app_name` attributes and the remote's `surface` attribute report the application the TV shows, including one opened with the TV's own remote.
+
+| `app_name` | `app_id` |
+| --- | --- |
+| Netflix | `3201907018807` |
+| YouTube | `111299001912` |
+| Prime Video | `3201910019365` |
+| Apple TV | `3201807016597` |
+| Disney+ | `3201901017640` |
+| Spotify | `3201606009684` |
+
+The list is fixed in the integration. Another application leaves both attributes empty, and `surface` falls back to the input. Detection is separate from launching: Apple TV, Disney+, and Spotify are detected and have no launch command, because Samsung's published direct-access list does not include them.
 
 ## Read-only state action
 

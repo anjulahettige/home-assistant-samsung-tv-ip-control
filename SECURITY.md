@@ -8,7 +8,7 @@ Include the affected version, impact, minimum reproduction steps, and sanitized 
 
 ## Security model
 
-The integration's primary control path communicates directly from Home Assistant to the configured TV over local HTTPS port `1516`. Optional text input uses the TV's separate secure local WebSocket service, normally port `8002`, with an independent token and certificate pin.
+The integration's primary control path communicates directly from Home Assistant to the configured TV over local HTTPS port `1516`. Optional text input uses the TV's separate secure local WebSocket service, normally port `8002`, with an independent token and certificate pin. Optional screen detection reads the TV's unauthenticated local HTTP application status service on port `8001`.
 
 Security controls include:
 
@@ -25,6 +25,7 @@ Security controls include:
 - Diagnostics redaction.
 - Independent certificate pinning and credentials for optional text input.
 - A 200-printable-character text limit with control-character rejection.
+- Screen detection that sends no credential, asks only about six fixed application IDs, and takes its application names from the integration.
 - A first-party remote card with a fixed command surface, no persistent browser storage, and transient text-field clearing.
 - No separately installed Python runtime dependencies.
 
@@ -52,6 +53,21 @@ The first-party card uses a dedicated authenticated HTTP API endpoint for intera
 This privacy boundary requires HTTPS between the browser and Home Assistant. The Samsung connection already uses certificate-pinned WSS. A Home Assistant page loaded over HTTP sends its authenticated API requests unencrypted across the LAN, so the card warns against secrets on HTTP. Even with HTTPS, the value necessarily exists transiently in the browser DOM and process, the device keyboard, the Home Assistant request and process memory, the Samsung WebSocket client, and the TV. Use a trusted device, browser profile, keyboard, Home Assistant host, and TV. Browser developer tools, endpoint monitoring, memory dumps, hostile extensions, keyboard learning, custom reverse-proxy request-body logging, and a compromised host remain outside the integration's protection.
 
 Keep secure WebSocket port `8002` reachable only from trusted controllers. Do not expose it through NAT, a public tunnel, or an unauthenticated proxy. Disabling text input removes its optional token and fingerprint while preserving the Consumer IP pairing.
+
+## Optional screen-detection boundary
+
+Screen detection is off until **Detect the screen shown on the TV** is enabled through **Configure**. It reads Samsung Home from the picture mode in the pinned port `1516` state, and the visible application from `GET /api/v2/applications/<application ID>` on the TV's port `8001`.
+
+Samsung serves that second endpoint over plain HTTP without a token, so it has no certificate to pin. The integration limits what the endpoint can do:
+
+- No access token, cookie, or other credential is sent, and redirects are not followed.
+- Requests go only to the configured TV address, for six application IDs fixed in the integration.
+- Only the boolean `visible` field is read. Application names come from the integration's own table, never from the response.
+- Each response is limited to 16 KiB and three seconds.
+
+Anyone able to alter traffic between Home Assistant and the TV can therefore change which application or Home screen the integration reports. They gain no control of the TV and no credential. Treat `surface`, `app_id`, and `app_name` as display hints, and keep automations with security consequences on other signals. Leave the option off on a network where that reading cannot be trusted.
+
+The power-key wake uses the authenticated, certificate-pinned port `1516` path and adds no new exposure.
 
 ## Frontend resource boundary
 
@@ -99,4 +115,4 @@ Optional AI bridge software runs outside this integration's dependency set. When
 
 ## Supported versions
 
-Version `1.2.0` is the current supported release. Security fixes target the latest published version. Check the changelog and open fixes before reporting a vulnerability that may already be addressed.
+Version `1.3.0` is the current supported release. Security fixes target the latest published version. Check the changelog and open fixes before reporting a vulnerability that may already be addressed.

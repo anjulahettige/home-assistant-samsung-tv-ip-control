@@ -101,12 +101,12 @@ Commands publish these values ahead of the poll:
 
 | Command | Published immediately |
 | --- | --- |
-| `power_on` | Power on, surface `Home` |
-| `power_off` | Power off, surface and channel cleared |
-| `tv` | The tuner input, surface cleared |
-| `hdmi_1` to `hdmi_4` | The selected input, surface and channel cleared |
-| `home` | Surface `Home` |
-| `app_*` | The application's surface name, input unchanged |
+| `power_on` | Power on, and surface `Home` unless the power-key wake is enabled |
+| `power_off` | Power off, surface, channel, and detected application cleared |
+| `tv` | The tuner input, surface and detected application cleared |
+| `hdmi_1` to `hdmi_4` | The selected input, surface, channel, and detected application cleared |
+| `home` | Surface `Home`, detected application cleared |
+| `app_*` | The application's surface name, input unchanged, detected application cleared until the next poll |
 | `back`, `exit` | Surface cleared |
 | `mute` | The inverted mute state |
 | `volume_up`, `volume_down` | One step of Samsung's 0-100 scale |
@@ -119,7 +119,7 @@ The poll reads `directChannelControl` after `getTVStates` only while the TV repo
 
 ### Surface tracking
 
-Samsung's `getTVStates` reports only the underlying HDMI input. It keeps reporting that input while Samsung Home or an application owns the screen, so the polled value alone cannot answer what is actually displayed. The set also always wakes to Home, which no reading reflects.
+Samsung's `getTVStates` reports only the underlying HDMI input. It keeps reporting that input while Samsung Home or an application owns the screen, so the polled value alone cannot answer what is actually displayed. The discrete power-on write also opens Home on the tested set.
 
 The integration therefore tracks the surface it last commanded and exposes it as the `surface` attribute on the remote entity, alongside the unchanged `source` attribute on the media player. The two answer different questions: `source` is Samsung's authoritative input, `surface` is what the integration knows is on screen.
 
@@ -131,6 +131,19 @@ A tracked surface is recorded together with the input that was current when it w
 
 When no surface is tracked, consumers fall back to the polled input. `surface` is a convenience for display, never a control input; HDMI selection and automations continue to use `source`.
 
+### Screen detection
+
+Screen detection is an option, off by default. When it is enabled, each poll of a powered-on TV adds two readings that replace the commanded surface with what the TV reports:
+
+- **Applications.** `SamsungAppStateClient` asks the TV's application status service on port `8001` whether each of six fixed applications is visible. The application seen last is asked first, so a poll during playback costs one short request, and an application the TV answers `404` for is not asked again until the integration reloads. These requests are plain HTTP and do not take the JSON-RPC lock.
+- **Samsung Home.** `getTVStates` reports picture mode `Gen_327705` while Home is displayed, whatever mode the viewer chose for inputs and applications. The value is already part of the poll.
+
+A visible application wins over the Home picture mode. The detected value becomes the surface and fills `app_id` and `app_name` on the media player.
+
+A commanded surface is still published at once, and detection is careful about when to withdraw it. A launched application is kept until the TV has reported it visible once, because it takes a moment to appear; after that, a poll that finds it gone clears it. A commanded `Home` is cleared by a different picture mode only on a TV that has reported the Home mode at least once, so a model without that value keeps the earlier behavior. A refused or failed application read leaves the tracked surface alone, and the rest of the poll is unaffected.
+
+Port `1516` also answers a `directAccessControl` read with an application name. A reported set returned a stale name from the tuner, so the integration leaves that read to the `read_state` action.
+
 ## Power on
 
 A set in standby commonly answers `powerControl` `powerOn` with error `-32002`, or drops the connection, while still acting on the request. Treating either as a failure reported an error for a command that had worked.
@@ -141,6 +154,18 @@ A set in standby commonly answers `powerControl` `powerOn` with error `-32002`, 
 2. On a transport error or `-32002`, send Wake-on-LAN when a MAC is configured.
 
 Any other error code still fails immediately, so a genuine rejection is not hidden. The call does not wait for the panel to come up; `power_on` publishes power and the `Home` surface locally, and the next poll confirms.
+
+### Power-key wake
+
+Some sets open Home after `powerOn` and resume their last input or application after the remote's power key. With the power-key wake option enabled, `power_on` reads the power state first and presses that key over `remoteKeyControl` when the TV reports standby.
+
+The key is a toggle, so three rules keep it from turning a TV off:
+
+1. It is sent only after the TV reports standby. A TV that reports on receives nothing.
+2. A woken set keeps reporting standby for about a second, so a second turn-on call within eight seconds is treated as already handled. Calls are serialized, and `power_off` ends that window.
+3. When the read or the key fails for any reason other than a rejected token, the discrete write above runs instead.
+
+`power_on` then publishes power without assuming the `Home` surface. The wake that precedes an input, application, or channel command stays on the discrete write, because the command that follows decides what is shown.
 
 The IP write is always attempted first. Wake-on-LAN does not wake the tested set on its own, so a configured MAC remains a fallback after `powerControl`.
 

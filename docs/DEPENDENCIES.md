@@ -87,7 +87,7 @@ python3 -m pip install --disable-pip-version-check --requirement requirements-ho
 ```
 
 ```sh
-python3 -c 'import custom_components.samsung_ip_control; import custom_components.samsung_ip_control.config_flow; import custom_components.samsung_ip_control.diagnostics; import custom_components.samsung_ip_control.frontend; import custom_components.samsung_ip_control.media_player; import custom_components.samsung_ip_control.remote; import custom_components.samsung_ip_control.services; import custom_components.samsung_ip_control.text_client'
+python3 -c 'import custom_components.samsung_ip_control; import custom_components.samsung_ip_control.app_client; import custom_components.samsung_ip_control.config_flow; import custom_components.samsung_ip_control.diagnostics; import custom_components.samsung_ip_control.frontend; import custom_components.samsung_ip_control.media_player; import custom_components.samsung_ip_control.remote; import custom_components.samsung_ip_control.services; import custom_components.samsung_ip_control.text_client'
 ```
 
 ## AI tooling boundary

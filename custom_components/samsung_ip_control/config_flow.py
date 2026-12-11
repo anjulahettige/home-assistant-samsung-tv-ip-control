@@ -24,6 +24,8 @@ from .client import (
 from .const import (
     CONF_CERTIFICATE_FINGERPRINT,
     CONF_ENTITY_IDENTITY,
+    CONF_POWER_ON_RESUME,
+    CONF_SCREEN_DETECTION,
     CONF_SERIAL_HASH,
     CONF_TEXT_INPUT_CERTIFICATE_FINGERPRINT,
     CONF_TEXT_INPUT_ENABLED,
@@ -404,14 +406,15 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
-    """Configure independently paired optional local features."""
+    """Configure optional local features."""
 
     _pending_text_port: int | None = None
+    _pending_features: dict[str, bool] | None = None
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Enable, disable, or re-pair local WebSocket text input."""
+        """Set the optional features and enable, disable, or re-pair text input."""
         current = self.config_entry.options
         if self._pending_text_port is None:
             self._pending_text_port = current.get(
@@ -427,6 +430,10 @@ class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
             enabled = user_input[CONF_TEXT_INPUT_ENABLED]
             port = user_input[CONF_TEXT_INPUT_PORT]
             pair_again = user_input.get("pair_text_input_again", False)
+            self._pending_features = {
+                key: user_input.get(key, current.get(key, False))
+                for key in (CONF_POWER_ON_RESUME, CONF_SCREEN_DETECTION)
+            }
             if not enabled:
                 data = {
                     key: value
@@ -441,6 +448,7 @@ class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
                     {
                         CONF_TEXT_INPUT_ENABLED: False,
                         CONF_TEXT_INPUT_PORT: port,
+                        **self._pending_features,
                     }
                 )
                 return self.async_create_entry(title="", data=data)
@@ -455,6 +463,7 @@ class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
                     {
                         CONF_TEXT_INPUT_ENABLED: True,
                         CONF_TEXT_INPUT_PORT: port,
+                        **self._pending_features,
                     }
                 )
                 return self.async_create_entry(title="", data=data)
@@ -477,6 +486,10 @@ class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
         }
         if has_pairing:
             schema_fields[vol.Optional("pair_text_input_again", default=False)] = (
+                cv.boolean
+            )
+        for key in (CONF_POWER_ON_RESUME, CONF_SCREEN_DETECTION):
+            schema_fields[vol.Required(key, default=current.get(key, False))] = (
                 cv.boolean
             )
         return self.async_show_form(
@@ -514,6 +527,7 @@ class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
                         ),
                         CONF_TEXT_INPUT_TOKEN: token,
                         CONF_TEXT_INPUT_CERTIFICATE_FINGERPRINT: fingerprint,
+                        **(self._pending_features or {}),
                     }
                 )
                 return self.async_create_entry(title="", data=data)
