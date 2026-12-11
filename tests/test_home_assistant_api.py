@@ -33,10 +33,14 @@ from custom_components.samsung_ip_control import (
     app_client as app_client_module,
 )
 from custom_components.samsung_ip_control import async_setup, async_setup_entry
+from custom_components.samsung_ip_control import (
+    coordinator as coordinator_module,
+)
 from custom_components.samsung_ip_control.app_client import (
     MAX_RESPONSE_BYTES as MAX_APP_RESPONSE_BYTES,
 )
 from custom_components.samsung_ip_control.app_client import (
+    MISSING_RECHECK_SECONDS,
     SamsungAppStateClient,
     SamsungAppStateError,
 )
@@ -767,6 +771,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             _surface=None,
             _surface_source=None,
             _surface_seen=False,
+            _surface_commanded_at=None,
         )
 
         def publish(payload: dict) -> None:
@@ -1143,6 +1148,21 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await client.async_get_visible_app())
         self.assertEqual(session.requested_ids(), [self.NETFLIX_ID])
 
+    async def test_app_state_asks_again_for_a_missing_application_later(
+        self,
+    ) -> None:
+        client, session, patcher = self._app_client({})
+        clock = Mock(return_value=100.0)
+        with patcher, patch.object(app_client_module, "monotonic", new=clock):
+            await client.async_get_visible_app()
+            session.requests.clear()
+            clock.return_value = 100.0 + MISSING_RECHECK_SECONDS - 1
+            await client.async_get_visible_app()
+            self.assertEqual(session.requests, [])
+            clock.return_value = 100.0 + MISSING_RECHECK_SECONDS
+            await client.async_get_visible_app()
+            self.assertEqual(len(session.requests), len(APP_STATE_IDS))
+
     async def test_app_state_rejects_unusable_answers(self) -> None:
         oversized = b" " * (MAX_APP_RESPONSE_BYTES + 1)
         for answer in (500, 301, b"not-json", oversized, TimeoutError(), OSError()):
@@ -1185,12 +1205,17 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             _surface=None,
             _surface_source=None,
             _surface_seen=False,
+            _surface_commanded_at=None,
             _home_mode_seen=False,
+            _app_read_failed=False,
         )
         for name, value in tracked.items():
             setattr(stub, name, value)
         stub._detect_surface = lambda *args, **kwargs: (
             SamsungIPControlCoordinator._detect_surface(stub, *args, **kwargs)
+        )
+        stub._log_app_read = lambda failure: SamsungIPControlCoordinator._log_app_read(
+            stub, failure
         )
         return stub
 
@@ -1262,10 +1287,60 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             _surface_source="HDMI 1",
             _surface_seen=True,
         )
-        data = await SamsungIPControlCoordinator._async_update_data(stub)
+        with self.assertLogs(coordinator_module._LOGGER, "WARNING") as logged:
+            data = await SamsungIPControlCoordinator._async_update_data(stub)
+            # A TV that keeps refusing is reported once, not every ten seconds.
+            await SamsungIPControlCoordinator._async_update_data(stub)
+        self.assertEqual(len(logged.records), 1)
         self.assertEqual(data["volume_level"], 0.2)
         self.assertEqual(data["surface"], "Netflix")
         self.assertIsNone(data["app_id"])
+
+        stub.app_client.async_get_visible_app.side_effect = None
+        stub.app_client.async_get_visible_app.return_value = self.NETFLIX_ID
+        with self.assertLogs(coordinator_module._LOGGER, "INFO") as logged:
+            await SamsungIPControlCoordinator._async_update_data(stub)
+        self.assertEqual(len(logged.records), 1)
+
+    async def test_home_is_ignored_while_a_launched_application_opens(self) -> None:
+        """Home stays on screen for a moment after a launch from Home."""
+        home = {"inputSource": "HDMI1", "pictureMode": HOME_PICTURE_MODE}
+        viewer = {"inputSource": "HDMI1", "pictureMode": "Movie"}
+        clock = Mock(return_value=105.0)
+        # Hulu is launchable and has no application status to detect.
+        for launched in ("Netflix", "Hulu"):
+            with (
+                self.subTest(launched=launched),
+                patch.object(coordinator_module, "monotonic", new=clock),
+            ):
+                stub = self._detecting_stub(
+                    home,
+                    None,
+                    _surface=launched,
+                    _surface_source="HDMI 1",
+                    _surface_commanded_at=100.0,
+                )
+                data = await SamsungIPControlCoordinator._async_update_data(stub)
+                self.assertEqual(data["surface"], launched)
+
+                stub.client.async_get_states.return_value = viewer
+                data = await SamsungIPControlCoordinator._async_update_data(stub)
+                self.assertEqual(data["surface"], launched)
+
+    async def test_home_replaces_a_launch_that_never_opened(self) -> None:
+        home = {"inputSource": "HDMI1", "pictureMode": HOME_PICTURE_MODE}
+        stub = self._detecting_stub(
+            home,
+            None,
+            _surface="Hulu",
+            _surface_source="HDMI 1",
+            _surface_commanded_at=100.0,
+        )
+        with patch.object(
+            coordinator_module, "monotonic", new=Mock(return_value=120.0)
+        ):
+            data = await SamsungIPControlCoordinator._async_update_data(stub)
+        self.assertEqual(data["surface"], "Home")
 
     async def test_poll_skips_the_application_read_in_standby(self) -> None:
         stub = self._detecting_stub({}, self.NETFLIX_ID)
@@ -1283,7 +1358,15 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(published[-1]["surface"])
 
     def test_commands_clear_the_application_they_leave(self) -> None:
-        for command in ("home", "hdmi_2", "tv", "power_off", "app_youtube"):
+        for command in (
+            "home",
+            "hdmi_2",
+            "tv",
+            "power_off",
+            "app_youtube",
+            "back",
+            "exit",
+        ):
             with self.subTest(command=command):
                 stub, published = self._coordinator(
                     app_id=self.NETFLIX_ID, app_name="Netflix"
@@ -1366,6 +1449,68 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     {key: result[key] for key in features}, features, result
                 )
+
+    async def test_options_can_switch_the_optional_features_off(self) -> None:
+        flow = types.SimpleNamespace(
+            config_entry=types.SimpleNamespace(
+                options={CONF_POWER_ON_RESUME: True, CONF_SCREEN_DETECTION: True}
+            ),
+            _pending_text_port=None,
+            _pending_features=None,
+            async_create_entry=Mock(side_effect=lambda *, title, data: data),
+        )
+        result = await SamsungIPControlOptionsFlow.async_step_init(
+            flow,
+            {
+                CONF_TEXT_INPUT_ENABLED: False,
+                CONF_TEXT_INPUT_PORT: 8002,
+                CONF_POWER_ON_RESUME: False,
+                CONF_SCREEN_DETECTION: False,
+            },
+        )
+        self.assertFalse(result[CONF_POWER_ON_RESUME])
+        self.assertFalse(result[CONF_SCREEN_DETECTION])
+
+    async def test_options_keep_feature_choices_through_text_pairing(self) -> None:
+        """Enabling text input adds a pairing step before anything is saved."""
+        flow = types.SimpleNamespace(
+            hass=types.SimpleNamespace(),
+            config_entry=types.SimpleNamespace(
+                data={CONF_HOST: "192.0.2.1"},
+                options={CONF_POWER_ON_RESUME: True},
+            ),
+            _pending_text_port=None,
+            _pending_features=None,
+            async_create_entry=Mock(side_effect=lambda *, title, data: data),
+        )
+        flow.async_step_text_pair = lambda user_input=None: (
+            SamsungIPControlOptionsFlow.async_step_text_pair(flow, user_input)
+        )
+        flow.async_show_form = Mock(return_value="pairing form")
+        shown = await SamsungIPControlOptionsFlow.async_step_init(
+            flow,
+            {
+                CONF_TEXT_INPUT_ENABLED: True,
+                CONF_TEXT_INPUT_PORT: 8002,
+                CONF_POWER_ON_RESUME: False,
+                CONF_SCREEN_DETECTION: True,
+            },
+        )
+        self.assertEqual(shown, "pairing form")
+        flow.async_create_entry.assert_not_called()
+
+        text_client = types.SimpleNamespace(
+            async_trust_current_certificate=AsyncMock(return_value="C" * 64),
+            async_pair=AsyncMock(return_value="separate-text-token"),
+        )
+        with patch(
+            "custom_components.samsung_ip_control.config_flow.SamsungTextInputClient",
+            return_value=text_client,
+        ):
+            result = await SamsungIPControlOptionsFlow.async_step_text_pair(flow, {})
+        self.assertFalse(result[CONF_POWER_ON_RESUME])
+        self.assertTrue(result[CONF_SCREEN_DETECTION])
+        self.assertEqual(result[CONF_TEXT_INPUT_TOKEN], "separate-text-token")
 
     async def test_read_state_returns_raw_answers_and_rejection_codes(self) -> None:
         client = types.SimpleNamespace(

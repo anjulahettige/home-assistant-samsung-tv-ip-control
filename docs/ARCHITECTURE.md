@@ -135,12 +135,14 @@ When no surface is tracked, consumers fall back to the polled input. `surface` i
 
 Screen detection is an option, off by default. When it is enabled, each poll of a powered-on TV adds two readings that replace the commanded surface with what the TV reports:
 
-- **Applications.** `SamsungAppStateClient` asks the TV's application status service on port `8001` whether each of six fixed applications is visible. The application seen last is asked first, so a poll during playback costs one short request, and an application the TV answers `404` for is not asked again until the integration reloads. These requests are plain HTTP and do not take the JSON-RPC lock.
+- **Applications.** `SamsungAppStateClient` asks the TV's application status service on port `8001` whether each of six fixed applications is visible. The application seen last is asked first, so a poll costs one short request while a recognized application is visible and one request per installed application otherwise. An application the TV answers `404` for is asked again after ten minutes. These requests are plain HTTP and do not take the JSON-RPC lock.
 - **Samsung Home.** `getTVStates` reports picture mode `Gen_327705` while Home is displayed, whatever mode the viewer chose for inputs and applications. The value is already part of the poll.
 
 A visible application wins over the Home picture mode. The detected value becomes the surface and fills `app_id` and `app_name` on the media player.
 
-A commanded surface is still published at once, and detection is careful about when to withdraw it. A launched application is kept until the TV has reported it visible once, because it takes a moment to appear; after that, a poll that finds it gone clears it. A commanded `Home` is cleared by a different picture mode only on a TV that has reported the Home mode at least once, so a model without that value keeps the earlier behavior. A refused or failed application read leaves the tracked surface alone, and the rest of the poll is unaffected.
+A commanded surface is still published at once, and detection is careful about when to withdraw it. A launched application is kept until the TV has reported it visible once, because it takes a moment to appear; after that, a poll that finds it gone clears it. For 15 seconds after a launch, a Home reading is ignored, because Home stays on screen while the application opens. A commanded `Home` is cleared by a different picture mode only on a TV that has reported the Home mode at least once, so a model without that value keeps the earlier behavior.
+
+A refused or failed application read leaves a tracked application alone while Home is still read from the picture mode, and the rest of the poll is unaffected. The first refusal is logged as a warning and the recovery as an informational message, so a TV that denies the request is visible in the log without a line every ten seconds.
 
 Port `1516` also answers a `directAccessControl` read with an application name. A reported set returned a stale name from the tuner, so the integration leaves that read to the `read_state` action.
 
@@ -161,9 +163,11 @@ Some sets open Home after `powerOn` and resume their last input or application a
 
 The key is a toggle, so three rules keep it from turning a TV off:
 
-1. It is sent only after the TV reports standby. A TV that reports on receives nothing.
+1. It is sent only after the TV reports standby twice, one second apart. A TV that reports on receives nothing, and so does a set that its own remote or an HDMI device began waking in that second.
 2. A woken set keeps reporting standby for about a second, so a second turn-on call within eight seconds is treated as already handled. Calls are serialized, and `power_off` ends that window.
 3. When the read or the key fails for any reason other than a rejected token, the discrete write above runs instead.
+
+The option adds about one second to a wake. A set that leaves the network in standby times out on the power read before the discrete write and Wake-on-LAN run, which roughly doubles the wait before Wake-on-LAN is sent. The write is still attempted in that case because some sets act on it while failing to answer.
 
 `power_on` then publishes power without assuming the `Home` surface. The wake that precedes an input, application, or channel command stays on the discrete write, because the command that follows decides what is shown.
 

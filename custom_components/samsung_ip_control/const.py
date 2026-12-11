@@ -103,8 +103,8 @@ APP_SURFACES = {
     "app_hulu": "Hulu",
 }
 
-# Samsung reports this picture mode only while its Home screen is displayed,
-# whatever picture mode the viewer selected for inputs and applications.
+# A powered-on TV reported this picture mode on its Home screen and the
+# viewer's own picture mode on inputs and applications.
 HOME_PICTURE_MODE = "Gen_327705"
 
 # The TV's application status endpoint answers plain HTTP without a token.

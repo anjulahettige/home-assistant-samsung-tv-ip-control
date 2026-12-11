@@ -64,7 +64,7 @@
         },
         "data_description": {
           "pair_text_input_again": "Request a new local WebSocket token and trust the TV's current text-input certificate.",
-          "power_on_resume": "Wakes the TV the way its own remote does, so models that resume the last input or application do so. The discrete power-on command remains the fallback when the TV is unreachable.",
+          "power_on_resume": "Wakes the TV the way its own remote does, so models that resume the last input or application do so. Turning on takes about a second longer, and the discrete power-on command remains the fallback.",
           "screen_detection": "Reads the Home screen and six common applications from the TV, including changes made with its own remote. Application status comes from the TV's unauthenticated local HTTP service on port 8001."
         }
       },

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from time import monotonic
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -37,6 +38,8 @@ _LOGGER = logging.getLogger(__name__)
 
 NO_CHANNEL: dict[str, Any] = {"channel": None, "channel_type": None}
 NO_APP: dict[str, Any] = {"app_id": None, "app_name": None}
+# A launched application needs a moment to replace Home on the screen.
+LAUNCH_GRACE_SECONDS = 15
 
 
 class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -62,7 +65,9 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._surface_source: str | None = None
         # True once the TV itself has reported the tracked surface on screen.
         self._surface_seen = False
+        self._surface_commanded_at: float | None = None
         self._home_mode_seen = False
+        self._app_read_failed = False
         self._channel_supported = True
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -81,9 +86,11 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     try:
                         app_id = await self.app_client.async_get_visible_app()
                         app_known = True
-                    except SamsungAppStateError:
+                    except SamsungAppStateError as ex:
                         # The reading is supplementary and can be refused.
-                        app_known = False
+                        self._log_app_read(str(ex))
+                    else:
+                        self._log_app_read(None)
             if not self.device_information:
                 self.device_information = (
                     await self.client.async_get_device_information()
@@ -134,6 +141,18 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "speaker": states.get("speakerSelect"),
         }
 
+    def _log_app_read(self, failure: str | None) -> None:
+        """Log a refused application read once, and its recovery once."""
+        if failure is not None and not self._app_read_failed:
+            _LOGGER.warning(
+                "Application detection is paused because the TV's application "
+                "status service on port 8001 did not answer: %s",
+                failure,
+            )
+        elif failure is None and self._app_read_failed:
+            _LOGGER.info("The TV's application status service answers again")
+        self._app_read_failed = failure is not None
+
     def _detect_surface(
         self,
         source: str | None,
@@ -151,10 +170,17 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         if picture_mode == HOME_PICTURE_MODE:
             self._home_mode_seen = True
+        # Home stays on screen for a moment while a launched application opens.
+        launching = (
+            self._surface not in (None, SURFACE_HOME)
+            and not self._surface_seen
+            and self._surface_commanded_at is not None
+            and monotonic() - self._surface_commanded_at < LAUNCH_GRACE_SECONDS
+        )
         detected: str | None = None
         if app_id is not None:
             detected = APP_STATE_IDS[app_id]
-        elif picture_mode == HOME_PICTURE_MODE:
+        elif picture_mode == HOME_PICTURE_MODE and not launching:
             detected = SURFACE_HOME
 
         if detected is not None:
@@ -208,6 +234,7 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._surface = changes["surface"]
             self._surface_source = changes.get("source", self.data.get("source"))
             self._surface_seen = False
+            self._surface_commanded_at = monotonic()
         self._async_publish({**self.data, **changes})
 
     @callback
@@ -252,6 +279,7 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             surface = None
         elif command in ("back", "exit"):
             # Neither key has a knowable destination, so fall back to the input.
+            changes.update(NO_APP)
             surface = None
         elif command == "mute":
             muted = self.data.get("muted")
@@ -267,6 +295,7 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._surface = surface
             self._surface_source = changes.get("source", self.data.get("source"))
             self._surface_seen = False
+            self._surface_commanded_at = monotonic()
         changes["surface"] = self._surface
 
         self._async_publish({**self.data, **changes})

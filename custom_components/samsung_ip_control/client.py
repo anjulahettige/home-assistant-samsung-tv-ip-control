@@ -9,7 +9,7 @@ import http.client
 import json
 import socket
 import ssl
-import time
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from .const import (
@@ -45,6 +45,9 @@ TUNER_SETTLE_SECONDS = 2
 # A set woken by the power key reports standby for about a second, and a second
 # key press in that time would turn it off again.
 POWER_KEY_GUARD_SECONDS = 8
+# A set that something else is waking reports standby for the same moment, so
+# standby has to hold across this pause before the toggle key is sent.
+POWER_KEY_CONFIRM_SECONDS = 1
 
 
 class SamsungIPControlError(Exception):
@@ -194,26 +197,31 @@ class SamsungIPControlClient:
 
         Some sets resume their last source after the power key and open Home
         after powerOn. The key is a toggle, so it is sent only after the TV
-        reports standby, and any failure leaves power-on to the discrete write.
+        reports standby twice, and any failure leaves power-on to the discrete
+        write.
         """
         async with self._power_key_lock:
             sent_at = self._power_key_sent_at
-            if (
-                sent_at is not None
-                and time.monotonic() - sent_at < POWER_KEY_GUARD_SECONDS
-            ):
+            if sent_at is not None and monotonic() - sent_at < POWER_KEY_GUARD_SECONDS:
                 return True
             try:
-                if not await self.async_get_power():
+                if await self._async_confirm_standby():
                     await self._async_request(
                         "remoteKeyControl", {"remoteKey": "power"}
                     )
-                    self._power_key_sent_at = time.monotonic()
+                    self._power_key_sent_at = monotonic()
             except SamsungIPControlAuthError:
                 raise
             except SamsungIPControlError:
                 return False
             return True
+
+    async def _async_confirm_standby(self) -> bool:
+        """Report standby only when two readings a moment apart agree."""
+        if await self.async_get_power():
+            return False
+        await asyncio.sleep(POWER_KEY_CONFIRM_SECONDS)
+        return not await self.async_get_power()
 
     async def _async_send_power_on(self) -> None:
         """Send the discrete power-on write, with Wake-on-LAN as its fallback.

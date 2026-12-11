@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from aiohttp import ClientError, ClientTimeout
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
 
 REQUEST_TIMEOUT = 3
 MAX_RESPONSE_BYTES = 16 * 1024
+# An application can be installed later, so a missing one is asked for again.
+MISSING_RECHECK_SECONDS = 600
 
 
 class SamsungAppStateError(Exception):
@@ -40,7 +43,7 @@ class SamsungAppStateClient:
         self._host = host
         self._port = port
         self._last_visible: str | None = None
-        self._not_installed: set[str] = set()
+        self._missing_since: dict[str, float] = {}
 
     async def async_get_visible_app(self) -> str | None:
         """Return the ID of the visible allowlisted application, if any."""
@@ -48,12 +51,19 @@ class SamsungAppStateClient:
         app_ids = sorted(APP_STATE_IDS, key=lambda app_id: app_id != self._last_visible)
         self._last_visible = None
         for app_id in app_ids:
-            if app_id in self._not_installed:
+            if self._is_known_missing(app_id):
                 continue
             if await self._async_is_visible(app_id):
                 self._last_visible = app_id
                 return app_id
         return None
+
+    def _is_known_missing(self, app_id: str) -> bool:
+        missing_since = self._missing_since.get(app_id)
+        return (
+            missing_since is not None
+            and monotonic() - missing_since < MISSING_RECHECK_SECONDS
+        )
 
     async def _async_is_visible(self, app_id: str) -> bool:
         session = async_get_clientsession(self._hass)
@@ -71,7 +81,7 @@ class SamsungAppStateClient:
             ) as response:
                 if response.status == 404:
                     # The TV does not have this application installed.
-                    self._not_installed.add(app_id)
+                    self._missing_since[app_id] = monotonic()
                     return False
                 if response.status != 200:
                     raise SamsungAppStateError(

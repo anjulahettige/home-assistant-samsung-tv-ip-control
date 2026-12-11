@@ -647,12 +647,30 @@ class RemoteCommandTests(unittest.IsolatedAsyncioTestCase):
         client = self._resume_client()
         with (
             patch.object(client, "_async_request", new=AsyncMock()) as request,
-            patch.object(client, "async_get_power", new=AsyncMock(return_value=False)),
+            patch.object(
+                client, "async_get_power", new=AsyncMock(return_value=False)
+            ) as read,
             patch.object(client, "async_wake_on_lan", new=AsyncMock()) as wake,
+            patch.object(client_module.asyncio, "sleep", new=AsyncMock()) as pause,
         ):
             await client.async_power_on()
         request.assert_awaited_once_with("remoteKeyControl", {"remoteKey": "power"})
+        self.assertEqual(read.await_count, 2)
+        pause.assert_awaited_once()
         wake.assert_not_awaited()
+
+    async def test_power_key_wake_leaves_a_tv_that_is_already_waking(self) -> None:
+        """A set woken by its remote or an HDMI device reports standby briefly."""
+        client = self._resume_client()
+        with (
+            patch.object(client, "_async_request", new=AsyncMock()) as request,
+            patch.object(
+                client, "async_get_power", new=AsyncMock(side_effect=[False, True])
+            ),
+            patch.object(client_module.asyncio, "sleep", new=AsyncMock()),
+        ):
+            await client.async_power_on()
+        request.assert_not_awaited()
 
     async def test_power_key_wake_never_toggles_a_tv_that_is_on(self) -> None:
         client = self._resume_client()
@@ -666,20 +684,28 @@ class RemoteCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_power_key_wake_is_not_repeated_while_the_tv_wakes(self) -> None:
         """A second key press while the set still reports standby turns it off."""
         client = self._resume_client()
+        clock = Mock(return_value=100.0)
         with (
             patch.object(client, "_async_request", new=AsyncMock()) as request,
             patch.object(client, "async_get_power", new=AsyncMock(return_value=False)),
+            patch.object(client_module.asyncio, "sleep", new=AsyncMock()),
+            patch.object(client_module, "monotonic", new=clock),
         ):
             await asyncio.gather(client.async_power_on(), client.async_power_on())
+            clock.return_value = 107.0
             await client.async_power_on()
             self.assertEqual(request.await_count, 1)
 
             # Turning the TV off ends the guard, so the next wake presses again.
             await client.async_power_off()
             await client.async_power_on()
+            # The guard also ends by itself once the TV has had time to wake.
+            clock.return_value = 200.0
+            await client.async_power_on()
         self.assertEqual(
             [call.args[0] for call in request.await_args_list],
-            ["remoteKeyControl", "powerControl", "remoteKeyControl"],
+            ["remoteKeyControl", "powerControl", "remoteKeyControl"]
+            + ["remoteKeyControl"],
         )
 
     async def test_power_key_wake_falls_back_to_the_discrete_write(self) -> None:
@@ -704,6 +730,7 @@ class RemoteCommandTests(unittest.IsolatedAsyncioTestCase):
                 with (
                     patch.object(client, "_async_request", new=request),
                     patch.object(client, "async_get_power", new=read),
+                    patch.object(client_module.asyncio, "sleep", new=AsyncMock()),
                 ):
                     await client.async_power_on()
                 self.assertEqual(requests[-1], "powerControl")
