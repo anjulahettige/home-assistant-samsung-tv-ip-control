@@ -62,7 +62,7 @@ The tested Home Assistant instance ran on Unraid. The integration has no Unraid 
 
 The 52 commands in release `1.1.0` were invoked on the tested TV on 2026-08-22. The `tv` command, absolute volume, and channel tuning were added later and are recorded under [tuner, absolute volume, and channel evidence](#tuner-absolute-volume-and-channel-evidence). Power, volume, mute, discrete HDMI selection, navigation, playback keys, digits, feature keys, channel keys, Browser, Netflix, Prime Video, and YouTube received successful API responses. The starting power, HDMI, volume, mute, and Harmony activity were restored after the run.
 
-API acceptance and visible TV behavior are recorded separately because screen-dependent keys and applications can accept a command without performing a visible action. Play, Pause, Fast Forward, Rewind, Number pad input, Netflix launch, and YouTube launch received physical confirmation. YouTube accepted Stop while continuing playback. Vudu, Pandora, and Hulu were unavailable on the tested setup. Toggle wake from off remains unconfirmed, so automations should use discrete power commands.
+API acceptance and visible TV behavior are recorded separately because screen-dependent keys and applications can accept a command without performing a visible action. Play, Pause, Fast Forward, Rewind, Number pad input, Netflix launch, and YouTube launch received physical confirmation. YouTube accepted Stop while continuing playback. Vudu, Pandora, and Hulu were unavailable on the tested setup. For automations, use `power_on` and `power_off` to request a specific state. See the [power-key wake results](#power-key-wake-and-screen-detection-evidence).
 
 Optional text input paired separately and synchronized complete values, replacement, mobile composition, and clearing in Samsung Settings. YouTube ignored both the integration and SmartThings text. Idle reconnect and `submit` behavior remain unconfirmed.
 
@@ -100,15 +100,15 @@ Tuning from an HDMI input and major and minor channel pairs have no hardware con
 
 ### Power-key wake and screen detection evidence
 
-The same two sets supplied the evidence for release `1.3.0`. Results for the tested TV were recorded on 2026-12-11 from power, input, picture-mode, and application-status readings. Its screen was not observed during these runs.
+The same two sets supplied the evidence for release `1.3.0`. Results for the tested TV were recorded on 2026-12-11 from power, input, picture-mode, and application-status readings. Its screen was not observed during these runs. The [QE65QN85D report](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/43#issuecomment-7669863530) on December 13, 2026, covers unmodified `1.3.0`.
 
 | Control | Tested TV | Reported QN85D |
 | --- | --- | --- |
-| Power-key wake | Live state pass. One key press from standby reported power on within about one second. Three turn-on calls in a row sent one key press, and a turn-on call while the TV was on sent nothing. | Reported in #43 with the reporter's own patch: the last tuner channel came up straight away, and a last-used application returned after a short Home screen. Not yet confirmed with this release. |
-| Screen after a power-key wake | The Home picture mode was still reported 24 to 27 seconds after the wake, with HDMI 1 and with the tuner as the last input. No resume was seen on this set. | Resumes the last input or application, as above. |
+| Power-key wake | Live state pass. One key press from standby reported power on within about one second. Three turn-on calls in a row sent one key press, and a turn-on call while the TV was on sent nothing. | The TV reported `powerOn` after about three seconds. In one of two runs the entity briefly returned to `off` for ten seconds during startup. |
+| Screen after a power-key wake | The Home picture mode was still reported 24 to 27 seconds after the wake, with HDMI 1 and with the tuner as the last input. No resume was seen on this set. | Netflix and Disney+ resumed. The media player reported `app_name` 11 to 24 seconds after the key press. The earlier tuner resume test used a local patch. |
 | Application status on port `8001` | Netflix, YouTube, Prime Video, Apple TV, and Spotify answered under their names. The Disney+ ID answered `404`, so it is unconfirmed here. `visible` followed a YouTube launch within one second and a switch to Netflix within two, and no application was visible after the Home key. | The reporter's `visible` reading matched the screen in every test, Disney+ and Apple TV included. A client set to Deny in Device Connection Manager, or on another VLAN, received `401`. |
 | Home picture mode | `Gen_327705` on Home and in standby. Applications, the tuner, and HDMI 1 reported the viewer's mode. | `Gen_327705` only on Home, checked in the default picture mode. |
-| Surface detection | Live state pass. Polls reported `Home` after the wake, `YouTube` and `Netflix` after each launch, `Home` after the Home key, and the plain input after selecting HDMI 1. | Not tested with this release. |
+| Surface detection | Live state pass. Polls reported `Home` after the wake, `YouTube` and `Netflix` after each launch, `Home` after the Home key, and the plain input after selecting HDMI 1. | Changes from YouTube to Netflix, live TV, and Home appeared within one poll using the Samsung remote. Disney+ reported app ID `3201901017640` and appeared on both entities. |
 
 ## Reporting another model
 

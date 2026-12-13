@@ -91,7 +91,9 @@ The text field is transient browser state. The card does not create a helper, wr
 
 ## State reporting
 
-The coordinator polls the TV every ten seconds. That interval alone is too slow for a remote, because the TV acts on a button in well under a second, so the integration also publishes what a command is known to have done as soon as the command succeeds. The next poll replaces every published value, so a rejected or ignored command self-corrects within one interval rather than sticking.
+The coordinator polls the TV every ten seconds. It also publishes the expected result as soon as a command succeeds so the remote responds immediately. The next poll reconciles those values with the TV.
+
+When `power_on` changes the reported state from off to on, the TV can still report standby for a few seconds. If a poll starts during the first five seconds and reads standby, it waits until the end of that window and reads power once more before publishing the result. The wait leaves the TV connection free for commands. A second standby reading restores `off`. A positive reading ends the check immediately. Repeated turn-on calls do not extend the window, and `power_off` cancels it. Both the discrete and power-key wake paths use this check.
 
 Commands deliberately do not request a refresh afterwards. Every TV request is serialized behind one lock, and a poll is two round trips, or three while the tuner is the input, so forcing a refresh after each command made the next button press wait for both. Publishing the known result locally costs no I/O and needs no poll, and the scheduled interval reconciles.
 
@@ -164,7 +166,7 @@ Some sets open Home after `powerOn` and resume their last input or application a
 The key is a toggle, so three rules keep it from turning a TV off:
 
 1. It is sent only after the TV reports standby twice, one second apart. A TV that reports on receives nothing, and so does a set that its own remote or an HDMI device began waking in that second.
-2. A woken set keeps reporting standby for about a second, so a second turn-on call within eight seconds is treated as already handled. Calls are serialized, and `power_off` ends that window.
+2. A waking set can keep reporting standby for several seconds, so a second turn-on call within eight seconds is treated as already handled. Calls are serialized, and `power_off` ends that window.
 3. When the read or the key fails for any reason other than a rejected token, the discrete write above runs instead.
 
 The option adds about one second to a wake. A set that leaves the network in standby times out on the power read before the discrete write and Wake-on-LAN run, which roughly doubles the wait before Wake-on-LAN is sent. The write is still attempted in that case because some sets act on it while failing to answer.

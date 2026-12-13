@@ -768,6 +768,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 **data,
             },
             client=types.SimpleNamespace(power_on_resume=False),
+            _wake_deadline=None,
             _surface=None,
             _surface_source=None,
             _surface_seen=False,
@@ -812,6 +813,120 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         SamsungIPControlCoordinator.async_apply_command_effect(stub, "power_on")
         self.assertEqual(published[-1]["power"], True)
         self.assertEqual(published[-1]["surface"], "Home")
+
+    def _wake_coordinator(
+        self, *readings: bool | Exception
+    ) -> SamsungIPControlCoordinator:
+        """Exercise command publication and polling on one coordinator."""
+        hass = types.SimpleNamespace(loop=asyncio.get_running_loop())
+        client = types.SimpleNamespace(
+            power_on_resume=True,
+            async_get_power=AsyncMock(side_effect=readings),
+            async_get_states=AsyncMock(return_value={"inputSource": "HDMI1"}),
+        )
+        with patch("homeassistant.helpers.frame.report_usage"):
+            coordinator = SamsungIPControlCoordinator(hass, client)
+        coordinator.data = {"power": False, "surface": None}
+        coordinator.device_information = {"model": "known"}
+        return coordinator
+
+    async def test_standby_during_wake_is_rechecked_before_publishing(self) -> None:
+        for resume in (True, False):
+            with self.subTest(resume=resume):
+                coordinator = self._wake_coordinator(False, True)
+                coordinator.client.power_on_resume = resume
+                published = []
+                coordinator.async_update_listeners = lambda: published.append(
+                    coordinator.data["power"]
+                )
+                with (
+                    patch.object(
+                        coordinator_module, "monotonic", return_value=100
+                    ) as clock,
+                    patch.object(coordinator_module, "sleep") as wait,
+                ):
+                    coordinator.async_apply_command_effect("power_on")
+                    clock.return_value = 103
+                    coordinator.async_apply_command_effect("power_on")
+                    await coordinator.async_refresh()
+                data = coordinator.data
+                self.assertEqual(published, [True, True, True])
+                self.assertEqual(data["source"], "HDMI 1")
+                self.assertEqual(data["surface"], None if resume else "Home")
+                wait.assert_awaited_once_with(2)
+                coordinator.client.async_get_states.assert_awaited_once()
+
+    async def test_failed_wake_returns_to_standby_after_one_retry(self) -> None:
+        coordinator = self._wake_coordinator(False, False)
+        coordinator.client.power_on_resume = False
+        coordinator.async_apply_command_effect("power_on")
+        with patch.object(coordinator_module, "sleep") as wait:
+            data = await coordinator._async_update_data()
+        wait.assert_awaited_once()
+        self.assertFalse(data["power"])
+        self.assertIsNone(data["surface"])
+        coordinator.client.async_get_states.assert_not_awaited()
+
+    async def test_confirmed_wake_does_not_hide_a_real_shutdown(self) -> None:
+        coordinator = self._wake_coordinator(True, False)
+        coordinator.async_apply_command_effect("power_on")
+        with patch.object(coordinator_module, "sleep") as wait:
+            coordinator.data = await coordinator._async_update_data()
+            self.assertTrue(coordinator.data["power"])
+            data = await coordinator._async_update_data()
+        self.assertFalse(data["power"])
+        wait.assert_not_awaited()
+
+    async def test_late_standby_read_needs_no_wake_retry(self) -> None:
+        coordinator = self._wake_coordinator(False)
+        with patch.object(coordinator_module, "monotonic", return_value=100) as clock:
+            coordinator.async_apply_command_effect("power_on")
+            clock.return_value = 106
+            data = await coordinator._async_update_data()
+        self.assertFalse(data["power"])
+        coordinator.client.async_get_power.assert_awaited_once()
+
+    async def test_turn_off_during_wake_cancels_the_retry(self) -> None:
+        coordinator = self._wake_coordinator(False)
+        coordinator.async_apply_command_effect("power_on")
+
+        async def turn_off(delay: float) -> None:
+            coordinator.async_apply_command_effect("power_off")
+
+        with patch.object(coordinator_module, "sleep", side_effect=turn_off) as wait:
+            data = await coordinator._async_update_data()
+        wait.assert_awaited_once()
+        self.assertFalse(data["power"])
+        coordinator.client.async_get_power.assert_awaited_once()
+
+    async def test_turn_off_wins_over_an_in_flight_wake_response(self) -> None:
+        coordinator = self._wake_coordinator(False, True)
+        coordinator.async_apply_command_effect("power_on")
+
+        async def read_states() -> dict:
+            coordinator.async_apply_command_effect("power_off")
+            return {"inputSource": "HDMI1"}
+
+        coordinator.client.async_get_states.side_effect = read_states
+        with patch.object(coordinator_module, "sleep"):
+            await coordinator.async_refresh()
+        self.assertFalse(coordinator.data["power"])
+        self.assertIsNone(coordinator.data["surface"])
+
+    async def test_wake_confirmation_propagates_poll_errors(self) -> None:
+        for error, expected in (
+            (SamsungIPControlAuthError("rejected"), ConfigEntryAuthFailed),
+            (SamsungIPControlTransportError("timeout"), UpdateFailed),
+        ):
+            with self.subTest(error=error):
+                coordinator = self._wake_coordinator(False, error)
+                coordinator.async_apply_command_effect("power_on")
+                with (
+                    patch.object(coordinator_module, "sleep"),
+                    self.assertRaises(expected),
+                ):
+                    await coordinator._async_update_data()
+                coordinator.client.async_get_states.assert_not_awaited()
 
     def test_input_selection_publishes_the_new_input_immediately(self) -> None:
         stub, published = self._coordinator()
@@ -877,6 +992,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 async_get_device_information=AsyncMock(return_value={}),
             ),
+            _wake_deadline=None,
             device_information={"model": "known"},
             app_client=None,
             _async_get_channel=AsyncMock(return_value={}),
@@ -896,6 +1012,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 async_get_device_information=AsyncMock(return_value={}),
             ),
+            _wake_deadline=None,
             device_information={"model": "known"},
             app_client=None,
             _async_get_channel=AsyncMock(return_value={}),
@@ -915,6 +1032,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 async_get_device_information=AsyncMock(return_value={}),
             ),
+            _wake_deadline=None,
             device_information={"model": "known"},
             app_client=None,
             _async_get_channel=AsyncMock(return_value={}),
@@ -1043,6 +1161,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 if isinstance(channel, Exception)
                 else AsyncMock(return_value=channel),
             ),
+            _wake_deadline=None,
             device_information={"model": "known"},
             app_client=None,
             _surface=None,
@@ -1200,6 +1319,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 if isinstance(app, Exception)
                 else AsyncMock(return_value=app)
             ),
+            _wake_deadline=None,
             device_information={"model": "known"},
             _async_get_channel=AsyncMock(return_value={}),
             _surface=None,
@@ -1564,7 +1684,9 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         client._sync_post = Mock(
             return_value=json.dumps({"code": -32700, "message": "Parse error"})
         )
-        stub = types.SimpleNamespace(client=client, device_information={})
+        stub = types.SimpleNamespace(
+            client=client, device_information={}, _wake_deadline=None
+        )
 
         with self.assertRaises(ConfigEntryAuthFailed):
             await SamsungIPControlCoordinator._async_update_data(stub)

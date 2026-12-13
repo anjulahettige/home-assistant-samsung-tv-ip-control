@@ -85,7 +85,7 @@ The integration publishes each command's known result immediately, with no extra
 
 - Confirm the deployed `samsung-ip-remote-card.js` matches the release and refresh the browser.
 - Check that the command actually succeeded, since a failed command publishes nothing.
-- Remember that the next poll always wins. A value that snaps back after a second means the TV did not accept the command.
+- The next poll reconciles the displayed value with the TV. During startup, an early standby reading triggers one more power check five seconds after the wake command. If the TV still reports standby, both entities return to `off`.
 
 ## The card shows an HDMI input while Home or an app is on screen
 
