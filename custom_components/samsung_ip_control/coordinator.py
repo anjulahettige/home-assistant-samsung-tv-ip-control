@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from asyncio import sleep
 from datetime import timedelta
 from time import monotonic
 from typing import Any
@@ -40,6 +41,8 @@ NO_CHANNEL: dict[str, Any] = {"channel": None, "channel_type": None}
 NO_APP: dict[str, Any] = {"app_id": None, "app_name": None}
 # A launched application needs a moment to replace Home on the screen.
 LAUNCH_GRACE_SECONDS = 15
+# A QN85D can still report standby about three seconds after a wake.
+WAKE_GRACE_SECONDS = 5
 
 
 class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -69,10 +72,23 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._home_mode_seen = False
         self._app_read_failed = False
         self._channel_supported = True
+        self._wake_deadline: float | None = None
 
     async def _async_update_data(self) -> dict[str, Any]:
+        wake_deadline = self._wake_deadline
+        read_started = monotonic()
         try:
             powered_on = await self.client.async_get_power()
+            if (
+                not powered_on
+                and wake_deadline is not None
+                and read_started < wake_deadline
+            ):
+                # Leave the client lock free while the panel starts.
+                await sleep(max(0, wake_deadline - monotonic()))
+                if self._wake_deadline != wake_deadline:
+                    return self.data
+                powered_on = await self.client.async_get_power()
             states: dict[str, Any] = {}
             channel: dict[str, Any] = {}
             app_id: str | None = None
@@ -101,6 +117,11 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ) from ex
         except SamsungIPControlError as ex:
             raise UpdateFailed(str(ex)) from ex
+
+        # Discard a poll that overlaps the start or cancellation of a wake.
+        if self._wake_deadline != wake_deadline:
+            return self.data
+        self._wake_deadline = None
 
         volume = states.get("volume")
         try:
@@ -243,7 +264,7 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         The TV acts on a button in well under the polling interval, so holding
         the dashboard at the last polled values made working buttons look stuck.
-        Every value here is replaced by the following poll.
+        The following poll confirms the result after any wake delay.
         """
         if self.data is None:
             return
@@ -252,11 +273,14 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         surface = self._surface
 
         if command == "power_on":
+            if not self.data["power"]:
+                self._wake_deadline = monotonic() + WAKE_GRACE_SECONDS
             changes["power"] = True
             if not self.client.power_on_resume:
                 # The discrete power-on write opens Home on the tested TV.
                 surface = SURFACE_HOME
         elif command == "power_off":
+            self._wake_deadline = None
             changes["power"] = False
             changes.update(NO_CHANNEL)
             changes.update(NO_APP)

@@ -2,6 +2,12 @@
 
 All notable changes to Samsung TV IP Control are documented here.
 
+## [1.3.1] - 2026-12-13
+
+### Integration
+
+- Fixed a brief switch back to `off` while the TV wakes. If an early poll still sees standby, the remote and media player keep showing `on` until a second power reading five seconds after the wake command ([#43](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/43#issuecomment-7669863530)).
+
 ## [1.3.0] - 2026-12-11
 
 ### Integration
