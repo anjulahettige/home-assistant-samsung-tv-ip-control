@@ -256,9 +256,14 @@ class SamsungIPControlClient:
             self._mute_state = muted
         return states
 
-    async def async_get_device_information(self) -> dict[str, str]:
-        """Return non-secret device identification."""
-        result = await self._async_request("getDeviceInformation")
+    async def async_get_device_information(self) -> dict[str, str] | None:
+        """Return device details, or None when the TV lacks this method."""
+        try:
+            result = await self._async_request("getDeviceInformation")
+        except SamsungIPControlProtocolError as ex:
+            if ex.code != ERROR_METHOD_NOT_FOUND:
+                raise
+            return None
 
         def string_value(key: str) -> str:
             value = result.get(key)

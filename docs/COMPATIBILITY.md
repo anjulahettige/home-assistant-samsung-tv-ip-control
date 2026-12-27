@@ -4,7 +4,9 @@
 
 The primary integration requires an HTTPS JSON-RPC service on TCP port `1516` and the methods used in `client.py`. A Samsung TV that only supports the WebSocket remote API cannot use this integration because pairing always begins through Consumer IP Control.
 
-The TV must return a non-empty `serialNumber` from `getDeviceInformation`. The integration uses that value as the stable Home Assistant config-entry unique ID and redacts it from diagnostics.
+The integration uses the TV's `serialNumber` as the Home Assistant config-entry unique ID. If `getDeviceInformation` returns `-32601` (method not found), it uses an ID derived from the pinned TLS certificate instead. A successful response with no serial still blocks setup.
+
+The [UN40F6000FFXZA reporter](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/57) confirmed pairing, power, and exact volume with a certificate-based workaround. The integration's fallback has been tested with simulated responses.
 
 The tested TV serializes JSON-RPC response identifiers as strings. The client therefore sends monotonically increasing decimal-string identifiers and requires an exact response match. This preserves response correlation without accepting loose numeric/string coercion.
 

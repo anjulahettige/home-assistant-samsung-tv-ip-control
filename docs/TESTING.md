@@ -61,6 +61,8 @@ The base suite uses Python's standard library and does not connect to Home Assis
 - Screen detection reporting an application or Home opened with the TV's remote, keeping a launched application until the TV has shown it, ignoring Home while a launched application opens, keeping a commanded Home on a TV without the Home picture mode, surviving a refused application read and logging it once, and staying idle in standby.
 - Both optional features staying off until enabled, switching off again, and surviving every branch of the options flow, text pairing included.
 - Stable serial-based config-entry identity.
+- Pairing and polling when `getDeviceInformation` returns `-32601`, with no repeated metadata requests during polling.
+- Duplicate certificate rejection, preservation of serial checks, and stable entity IDs when a serial becomes available.
 - Reauthentication replacing only a rejected token after certificate and serial identity validation.
 - Reconfiguration pairing again after a token rejection, saving the new token and connection details only after certificate and serial identity validation, refusing a different TV, and deferring to an open reauthentication flow.
 - A verified legacy entry establishing its missing certificate pin only inside reauthentication.

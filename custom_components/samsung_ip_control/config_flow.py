@@ -50,6 +50,12 @@ def _serial_hash(serial: str) -> str:
     return hashlib.sha256(serial.encode("utf-8")).hexdigest()
 
 
+def _certificate_id(fingerprint: str) -> str:
+    """Derive a separate identifier without publishing the certificate pin."""
+    digest = hashlib.sha256(fingerprint.upper().encode("ascii")).hexdigest()
+    return f"cert-{digest}"
+
+
 class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Pair a Samsung TV over local IP Control."""
 
@@ -91,6 +97,12 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
                 try:
                     fingerprint = await client.async_trust_current_certificate()
+                    # Another pairing prompt can invalidate the saved token.
+                    certificate_id = _certificate_id(fingerprint)
+                    if self.hass.config_entries.async_entry_for_domain_unique_id(
+                        DOMAIN, certificate_id
+                    ):
+                        return self.async_abort(reason="already_configured")
                     token = await client.async_pair()
                     await client.async_get_power()
                     device_information = await client.async_get_device_information()
@@ -101,12 +113,25 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 except SamsungIPControlError:
                     errors["base"] = "pairing_failed"
                 else:
-                    serial = device_information["serial"]
-                    if not serial:
+                    if device_information is None:
+                        if any(
+                            entry.data.get(CONF_CERTIFICATE_FINGERPRINT) == fingerprint
+                            for entry in self.hass.config_entries.async_entries(DOMAIN)
+                        ):
+                            return self.async_abort(reason="already_configured")
+                        unique_id = certificate_id
+                        identity = {CONF_ENTITY_IDENTITY: certificate_id}
+                    else:
+                        unique_id = device_information["serial"]
+                        serial_hash = _serial_hash(unique_id)
+                        identity = {
+                            CONF_ENTITY_IDENTITY: serial_hash,
+                            CONF_SERIAL_HASH: serial_hash,
+                        }
+                    if not unique_id:
                         errors["base"] = "missing_unique_id"
                     else:
-                        serial_hash = _serial_hash(serial)
-                        await self.async_set_unique_id(serial)
+                        await self.async_set_unique_id(unique_id)
                         self._abort_if_unique_id_configured()
                         return self.async_create_entry(
                             title=user_input[CONF_NAME],
@@ -116,9 +141,8 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 CONF_PORT: user_input[CONF_PORT],
                                 CONF_MAC: mac,
                                 CONF_CERTIFICATE_FINGERPRINT: fingerprint,
-                                CONF_ENTITY_IDENTITY: serial_hash,
-                                CONF_SERIAL_HASH: serial_hash,
                                 CONF_TOKEN: token,
+                                **identity,
                             },
                         )
 
@@ -185,26 +209,17 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "pairing_failed"
             else:
                 fingerprint = client.certificate_fingerprint
-                serial = device_information["serial"]
                 if fingerprint is None:
                     errors["base"] = "pairing_failed"
-                elif not serial:
-                    errors["base"] = "missing_unique_id"
                 else:
-                    await self.async_set_unique_id(serial)
-                    identity_updates = self._verified_identity_updates(entry, serial)
-                    if identity_updates is None:
-                        errors["base"] = "device_mismatch"
-                    else:
-                        return self.async_update_reload_and_abort(
-                            entry,
-                            unique_id=serial,
-                            data_updates={
-                                CONF_TOKEN: token,
-                                CONF_CERTIFICATE_FINGERPRINT: fingerprint,
-                                **identity_updates,
-                            },
-                        )
+                    result = await self._async_update_verified_entry(
+                        entry,
+                        device_information,
+                        {CONF_TOKEN: token, CONF_CERTIFICATE_FINGERPRINT: fingerprint},
+                        errors,
+                    )
+                    if result is not None:
+                        return result
 
         return self.async_show_form(
             step_id="reauth_confirm",
@@ -273,27 +288,18 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 except SamsungIPControlError:
                     errors["base"] = "pairing_failed"
                 else:
-                    serial = device_information["serial"]
-                    if not serial:
-                        errors["base"] = "missing_unique_id"
-                    else:
-                        await self.async_set_unique_id(serial)
-                        identity_updates = self._verified_identity_updates(
-                            entry, serial
-                        )
-                        if identity_updates is None:
-                            errors["base"] = "device_mismatch"
-                        else:
-                            return self.async_update_reload_and_abort(
-                                entry,
-                                unique_id=serial,
-                                data_updates={
-                                    CONF_HOST: host,
-                                    CONF_PORT: user_input[CONF_PORT],
-                                    CONF_MAC: mac,
-                                    **identity_updates,
-                                },
-                            )
+                    result = await self._async_update_verified_entry(
+                        entry,
+                        device_information,
+                        {
+                            CONF_HOST: host,
+                            CONF_PORT: user_input[CONF_PORT],
+                            CONF_MAC: mac,
+                        },
+                        errors,
+                    )
+                    if result is not None:
+                        return result
 
         defaults = user_input or entry.data
         schema = vol.Schema(
@@ -344,29 +350,52 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except SamsungIPControlError:
                 errors["base"] = "pairing_failed"
             else:
-                serial = device_information["serial"]
-                if not serial:
-                    errors["base"] = "missing_unique_id"
-                else:
-                    await self.async_set_unique_id(serial)
-                    identity_updates = self._verified_identity_updates(entry, serial)
-                    if identity_updates is None:
-                        errors["base"] = "device_mismatch"
-                    else:
-                        return self.async_update_reload_and_abort(
-                            entry,
-                            unique_id=serial,
-                            data_updates={
-                                **connection,
-                                CONF_TOKEN: token,
-                                **identity_updates,
-                            },
-                        )
+                result = await self._async_update_verified_entry(
+                    entry, device_information, {**connection, CONF_TOKEN: token}, errors
+                )
+                if result is not None:
+                    return result
 
         return self.async_show_form(
             step_id="reconfigure_pair",
             data_schema=vol.Schema({}),
             errors=errors,
+        )
+
+    async def _async_update_verified_entry(
+        self,
+        entry: config_entries.ConfigEntry,
+        device_information: dict[str, str] | None,
+        updates: dict[str, Any],
+        errors: dict[str, str],
+    ) -> ConfigFlowResult | None:
+        """Save connection changes only after verifying the original TV."""
+        if device_information is None:
+            # Never downgrade a serial-based entry or trust a newly acquired pin.
+            pin = entry.data.get(CONF_CERTIFICATE_FINGERPRINT)
+            if (
+                not pin
+                or entry.unique_id != _certificate_id(pin)
+                or CONF_SERIAL_HASH in entry.data
+            ):
+                errors["base"] = "device_mismatch"
+                return None
+            unique_id = entry.unique_id
+        else:
+            serial = device_information["serial"]
+            if not serial:
+                errors["base"] = "missing_unique_id"
+                return None
+            identity = self._verified_identity_updates(entry, serial)
+            if identity is None:
+                errors["base"] = "device_mismatch"
+                return None
+            unique_id = serial
+            updates.update(identity)
+
+        await self.async_set_unique_id(unique_id)
+        return self.async_update_reload_and_abort(
+            entry, unique_id=unique_id, data_updates=updates
         )
 
     def _verified_identity_updates(
@@ -386,6 +415,9 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             entry.data[CONF_HOST].casefold(),
             entry.data.get(CONF_MAC) or None,
         }
+        # A firmware update may make a serial available for the first time.
+        if pin := entry.data.get(CONF_CERTIFICATE_FINGERPRINT):
+            legacy_unique_ids.add(_certificate_id(pin))
         if entry.unique_id not in legacy_unique_ids:
             return None
         if any(

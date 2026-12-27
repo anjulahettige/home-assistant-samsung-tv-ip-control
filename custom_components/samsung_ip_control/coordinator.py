@@ -63,7 +63,7 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.client = client
         self.app_client = app_client
-        self.device_information: dict[str, str] = {}
+        self.device_information: dict[str, str] | None = None
         self._surface: str | None = None
         self._surface_source: str | None = None
         # True once the TV itself has reported the tracked surface on screen.
@@ -107,9 +107,10 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._log_app_read(str(ex))
                     else:
                         self._log_app_read(None)
-            if not self.device_information:
+            # Cache an unsupported method as empty metadata until the next reload.
+            if self.device_information is None:
                 self.device_information = (
-                    await self.client.async_get_device_information()
+                    await self.client.async_get_device_information() or {}
                 )
         except SamsungIPControlAuthError as ex:
             raise ConfigEntryAuthFailed(

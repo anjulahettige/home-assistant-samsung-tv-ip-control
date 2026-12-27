@@ -43,7 +43,7 @@ The integration stops before transmitting the token. Verify the physical TV, its
 
 ## TV address, port, or MAC changed
 
-Open the integration menu under **Settings > Devices & services** and choose **Reconfigure**. Enter the new connection details. The flow saves them only after the existing certificate pin, token, and TV serial all validate. If the TV rejects the saved token, the flow asks you to accept a new pairing prompt on the TV and saves the new token only after the certificate pin and TV serial validate. When a reauthentication request is already open, the flow sends you to that request instead.
+Open the integration menu under **Settings > Devices & services** and choose **Reconfigure**. Enter the new connection details. The flow checks the certificate pin, token, and original TV identity before saving. If the TV rejects the saved token, accept the new pairing prompt on the TV. When a reauthentication request is already open, the flow sends you to that request instead.
 
 Investigate a certificate mismatch before removing and re-adding the integration.
 
@@ -53,7 +53,9 @@ Some TVs keep only one valid access token. On a reported QN85D (`24_PTM_QTV_T09`
 
 ## TV did not return a serial number
 
-The integration requires a stable hardware identity and leaves the config entry unsaved. Confirm the exact port `1516` protocol is supported, close Samsung Home, show an HDMI picture, and retry. Include the model and firmware in a sanitized compatibility report when the response still omits `serialNumber`.
+If `getDeviceInformation` succeeds but omits `serialNumber`, the integration leaves the config entry unsaved. Close Samsung Home, show an HDMI picture, and retry. Include the model and firmware in a sanitized compatibility report if the serial is still missing.
+
+If the TV reports that the method is unavailable (`-32601`), setup uses the pinned certificate instead. The model, firmware, and serial stay blank. Two TVs that share a certificate cannot be distinguished this way. Setup may report **This TV is already configured** for the second TV.
 
 ## Power On fails while the TV is off
 

@@ -343,6 +343,30 @@ class ClientHelperTests(unittest.TestCase):
         self.assertNotIn(private_host, str(context.exception))
         self.assertNotIn("private transport detail", str(context.exception))
 
+    def test_only_missing_device_information_method_is_optional(self) -> None:
+        client = SamsungIPControlClient(
+            FakeHomeAssistant(),
+            "192.0.2.1",
+            token="secret",
+            certificate_fingerprint="A" * 64,
+        )
+        for request_id, code in enumerate((-32601, -32002, -32602), start=1):
+            response = {
+                "jsonrpc": "2.0",
+                "id": str(request_id),
+                "error": {"code": code},
+            }
+            with (
+                self.subTest(code=code),
+                patch.object(client, "_sync_post", return_value=json.dumps(response)),
+            ):
+                if code == -32601:
+                    self.assertIsNone(self._run(client.async_get_device_information()))
+                else:
+                    with self.assertRaises(SamsungIPControlProtocolError) as error:
+                        self._run(client.async_get_device_information())
+                    self.assertEqual(error.exception.code, code)
+
     def test_device_information_ignores_non_string_values(self) -> None:
         client = SamsungIPControlClient(
             FakeHomeAssistant(), "192.0.2.1", token="secret"

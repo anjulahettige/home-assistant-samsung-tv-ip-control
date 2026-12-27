@@ -42,5 +42,7 @@ async def async_get_config_entry_diagnostics(
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
         "options": async_redact_data(dict(entry.options), TO_REDACT),
         "state": async_redact_data(dict(runtime.coordinator.data), TO_REDACT),
-        "device": async_redact_data(runtime.coordinator.device_information, TO_REDACT),
+        "device": async_redact_data(
+            runtime.coordinator.device_information or {}, TO_REDACT
+        ),
     }

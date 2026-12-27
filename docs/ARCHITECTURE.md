@@ -53,7 +53,11 @@ Enabling text input creates a second trust decision. The options flow pins the s
 
 ## Device identity
 
-After pairing, the integration reads the TV serial and uses it as the Home Assistant config-entry unique ID. Entity and device-registry identifiers use a SHA-256 digest of the serial, which stays stable across reinstallation without placing the plaintext serial in config-entry data. The digest and serial are redacted from diagnostics. Reconfiguration validates the pinned certificate, token, and serial digest before accepting a new address, port, or Wake-on-LAN MAC. When the TV rejects the token, reconfiguration pairs again under the same certificate pin and serial check, because Home Assistant does not start reauthentication while a reconfigure flow is open. It defers to a reauthentication flow that already exists instead of pairing alongside it. A verified legacy identity migration changes the config-entry unique ID atomically with the flow's data update.
+After pairing, the integration uses the TV serial as the Home Assistant config-entry unique ID. Entity and device-registry identifiers use a SHA-256 digest of the serial. Diagnostics redact both values.
+
+Only a `-32601` response to `getDeviceInformation` enables certificate-based setup. The config entry, device, and entities use a `cert-` prefix followed by the SHA-256 digest of the full uppercase certificate fingerprint. This ID stays out of the serial field and diagnostics. The coordinator caches empty metadata until reload. Setup rejects a certificate already in use when either entry depends on the certificate for identity.
+
+Reconfiguration checks the pinned certificate, token, and original identity before accepting a new address, port, or Wake-on-LAN MAC. When the TV rejects the token, reconfiguration pairs again under the same checks unless a reauthentication flow is already open. Serial-based entries always require their original serial. A certificate-based entry can adopt a newly available serial after a duplicate check, preserving its entity and device identifiers just like a verified legacy migration.
 
 ## Protocol limits
 

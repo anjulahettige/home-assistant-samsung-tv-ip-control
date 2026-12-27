@@ -53,6 +53,7 @@ from custom_components.samsung_ip_control.client import (
 from custom_components.samsung_ip_control.config_flow import (
     SamsungIPControlConfigFlow,
     SamsungIPControlOptionsFlow,
+    _certificate_id,
     _serial_hash,
 )
 from custom_components.samsung_ip_control.const import (
@@ -164,7 +165,7 @@ class FakeAppSession:
 
 
 class FakeConfigEntries:
-    """Provide the config-entry methods used by the migration helper."""
+    """Provide the config-entry methods used for identity checks."""
 
     def __init__(self, entries: list[types.SimpleNamespace]) -> None:
         self.entries = entries
@@ -173,6 +174,18 @@ class FakeConfigEntries:
         if domain != DOMAIN:
             raise AssertionError("Unexpected integration domain")
         return self.entries
+
+    def async_entry_for_domain_unique_id(
+        self, domain: str, unique_id: str
+    ) -> types.SimpleNamespace | None:
+        return next(
+            (
+                entry
+                for entry in self.async_entries(domain)
+                if entry.unique_id == unique_id
+            ),
+            None,
+        )
 
 
 class FakeSensitiveTextRequest:
@@ -301,6 +314,196 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(options_flow._pending_text_port)
 
+    @staticmethod
+    def _identity_flow(*entries: types.SimpleNamespace) -> SamsungIPControlConfigFlow:
+        """Exercise the real flow with an in-memory entry registry."""
+        flow = SamsungIPControlConfigFlow()
+        flow.hass = types.SimpleNamespace(
+            config_entries=FakeConfigEntries(list(entries))
+        )
+        flow.async_set_unique_id = AsyncMock()
+        flow._abort_if_unique_id_configured = Mock()
+        flow.async_show_form = lambda **kwargs: {"type": "form", **kwargs}
+        flow.async_create_entry = lambda **kwargs: {"type": "create_entry", **kwargs}
+        flow.async_abort = lambda **kwargs: {"type": "abort", **kwargs}
+        flow.async_update_reload_and_abort = Mock(return_value={"type": "abort"})
+        if entries:
+            flow._get_reauth_entry = Mock(return_value=entries[0])
+            flow._get_reconfigure_entry = Mock(return_value=entries[0])
+        return flow
+
+    async def test_pairing_and_polling_without_device_information(self) -> None:
+        flow = self._identity_flow()
+        flow.hass.loop = asyncio.get_running_loop()
+        flow.hass.async_add_executor_job = AsyncMock(
+            side_effect=lambda target, *args: target(*args)
+        )
+        pin = "A" * 64
+        calls = []
+
+        def respond(body, timeout):
+            request = json.loads(body)
+            method = request["method"]
+            calls.append(method)
+            response = {
+                "createAccessToken": {"result": {"AccessToken": "test-token"}},
+                "powerControl": {"result": {"power": "powerOn"}},
+                "getTVStates": {"result": {"volume": 12, "inputSource": "HDMI1"}},
+                "getDeviceInformation": {"error": {"code": -32601}},
+            }[method]
+            return json.dumps({"jsonrpc": "2.0", "id": request["id"], **response})
+
+        with (
+            patch.object(
+                SamsungIPControlClient,
+                "_sync_get_certificate_fingerprint",
+                return_value=pin,
+            ),
+            patch.object(SamsungIPControlClient, "_sync_post", side_effect=respond),
+            patch("homeassistant.helpers.frame.report_usage"),
+        ):
+            result = await flow.async_step_user(
+                {"name": "TV", CONF_HOST: "192.0.2.1", CONF_PORT: 1516}
+            )
+            self.assertEqual(result["type"], "create_entry")
+            identity = result["data"][CONF_ENTITY_IDENTITY]
+            self.assertEqual(identity, _certificate_id(pin))
+            self.assertNotIn(pin, identity)
+            self.assertNotIn(CONF_SERIAL_HASH, result["data"])
+            flow.async_set_unique_id.assert_awaited_once_with(identity)
+            flow._abort_if_unique_id_configured.assert_called_once()
+            client = SamsungIPControlClient(
+                flow.hass,
+                result["data"][CONF_HOST],
+                token=result["data"][CONF_TOKEN],
+                certificate_fingerprint=result["data"][CONF_CERTIFICATE_FINGERPRINT],
+            )
+            coordinator = SamsungIPControlCoordinator(flow.hass, client)
+            for _ in range(2):
+                coordinator.data = await coordinator._async_update_data()
+                self.assertTrue(coordinator.data["power"])
+                self.assertEqual(coordinator.data["volume_level"], 0.12)
+            self.assertEqual(calls.count("getDeviceInformation"), 2)
+            runtime = types.SimpleNamespace(
+                client=client, coordinator=coordinator, text_client=None
+            )
+            entry = types.SimpleNamespace(
+                data=result["data"], title="TV", options={}, runtime_data=runtime
+            )
+            remote = SamsungIPControlRemote(entry, runtime)
+            details = remote.device_info
+            self.assertIsNone(details.serial_number)
+            self.assertIsNone(details.model)
+            self.assertIsNone(details.sw_version)
+            diagnostics = await async_get_config_entry_diagnostics(flow.hass, entry)
+            self.assertNotIn(identity, json.dumps(diagnostics))
+            self.assertNotIn(pin, json.dumps(diagnostics))
+
+    async def test_setup_preserves_serial_requirements_and_rejects_shared_pins(
+        self,
+    ) -> None:
+        pin = "A" * 64
+        user_input = {"name": "TV", CONF_HOST: "192.0.2.1", CONF_PORT: 1516}
+        with (
+            patch.object(
+                SamsungIPControlClient,
+                "async_trust_current_certificate",
+                return_value=pin,
+            ),
+            patch.object(
+                SamsungIPControlClient, "async_pair", return_value="test-token"
+            ) as pair,
+            patch.object(SamsungIPControlClient, "async_get_power", return_value=True),
+            patch.object(
+                SamsungIPControlClient, "async_get_device_information"
+            ) as info,
+        ):
+            flow = self._identity_flow()
+            info.return_value = {"serial": ""}
+            result = await flow.async_step_user(user_input)
+            self.assertEqual(result["errors"], {"base": "missing_unique_id"})
+            info.return_value = {"serial": "verified-serial"}
+            result = await flow.async_step_user(user_input)
+            self.assertEqual(
+                result["data"][CONF_SERIAL_HASH], _serial_hash("verified-serial")
+            )
+            flow.async_set_unique_id.assert_awaited_once_with("verified-serial")
+
+            entry = types.SimpleNamespace(
+                unique_id="verified-serial", data=result["data"]
+            )
+            info.return_value = None
+            result = await self._identity_flow(entry).async_step_user(user_input)
+            self.assertEqual(result["reason"], "already_configured")
+            entry.unique_id = _certificate_id(pin)
+            pair.reset_mock()
+            result = await self._identity_flow(entry).async_step_user(user_input)
+            self.assertEqual(result["reason"], "already_configured")
+            pair.assert_not_awaited()
+            self.assertNotEqual(_certificate_id(pin), _certificate_id("A" * 63 + "B"))
+
+    async def test_certificate_identity_survives_reauth_and_reconfiguration(
+        self,
+    ) -> None:
+        entry, flow = self._reconfigure_flow()
+        entry.unique_id = _certificate_id(entry.data[CONF_CERTIFICATE_FINGERPRINT])
+        entry.data[CONF_ENTITY_IDENTITY] = entry.unique_id
+        del entry.data[CONF_SERIAL_HASH]
+        connection = {CONF_HOST: "192.0.2.2", CONF_PORT: 1516, CONF_MAC: ""}
+        with (
+            patch.object(
+                SamsungIPControlClient, "async_pair", return_value="new-token"
+            ),
+            patch.object(SamsungIPControlClient, "async_get_power", return_value=True),
+            patch.object(
+                SamsungIPControlClient,
+                "async_get_device_information",
+                return_value=None,
+            ) as info,
+        ):
+            await flow.async_step_reauth_confirm({})
+            await flow.async_step_reconfigure(connection)
+            flow._reconfigure_connection = connection
+            await flow.async_step_reconfigure_pair({})
+            self.assertEqual(flow.async_update_reload_and_abort.call_count, 3)
+            for call in flow.async_update_reload_and_abort.call_args_list:
+                self.assertEqual(call.kwargs["unique_id"], entry.unique_id)
+                self.assertNotIn(CONF_SERIAL_HASH, call.kwargs["data_updates"])
+
+            info.return_value = {"serial": "new-serial"}
+            await flow.async_step_reconfigure(connection)
+            updated = flow.async_update_reload_and_abort.call_args.kwargs
+            self.assertEqual(updated["unique_id"], "new-serial")
+            self.assertEqual(
+                updated["data_updates"][CONF_ENTITY_IDENTITY], entry.unique_id
+            )
+            self.assertEqual(
+                updated["data_updates"][CONF_SERIAL_HASH], _serial_hash("new-serial")
+            )
+
+    async def test_missing_method_cannot_replace_an_existing_identity(self) -> None:
+        entry, flow = self._reconfigure_flow()
+        with (
+            patch.object(
+                SamsungIPControlClient, "async_pair", return_value="new-token"
+            ),
+            patch.object(SamsungIPControlClient, "async_get_power", return_value=True),
+            patch.object(
+                SamsungIPControlClient,
+                "async_get_device_information",
+                return_value=None,
+            ),
+        ):
+            result = await flow.async_step_reauth_confirm({})
+            self.assertEqual(result["errors"], {"base": "device_mismatch"})
+            entry.unique_id = _certificate_id("B" * 64)
+            del entry.data[CONF_SERIAL_HASH]
+            result = await flow.async_step_reconfigure(
+                {CONF_HOST: "192.0.2.2", CONF_PORT: 1516}
+            )
+            self.assertEqual(result["errors"], {"base": "device_mismatch"})
+            flow.async_update_reload_and_abort.assert_not_called()
+
     async def test_reauthentication_replaces_token_after_identity_check(self) -> None:
         entry = types.SimpleNamespace(
             entry_id="entry-one",
@@ -315,19 +518,8 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 CONF_SERIAL_HASH: _serial_hash("verified-serial"),
             },
         )
-        config_entries = FakeConfigEntries([entry])
-        update_reload_and_abort = Mock(return_value={"type": "abort"})
-        flow = types.SimpleNamespace(
-            hass=types.SimpleNamespace(config_entries=config_entries),
-            _get_reauth_entry=Mock(return_value=entry),
-            async_set_unique_id=AsyncMock(),
-            _verified_identity_updates=lambda current, serial: (
-                SamsungIPControlConfigFlow._verified_identity_updates(
-                    flow, current, serial
-                )
-            ),
-            async_update_reload_and_abort=update_reload_and_abort,
-        )
+        flow = self._identity_flow(entry)
+        update_reload_and_abort = flow.async_update_reload_and_abort
         client = types.SimpleNamespace(
             certificate_fingerprint="A" * 64,
             async_trust_current_certificate=AsyncMock(),
@@ -371,19 +563,8 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 CONF_TOKEN: "rejected-token",
             },
         )
-        config_entries = FakeConfigEntries([entry])
-        update_reload_and_abort = Mock(return_value={"type": "abort"})
-        flow = types.SimpleNamespace(
-            hass=types.SimpleNamespace(config_entries=config_entries),
-            _get_reauth_entry=Mock(return_value=entry),
-            async_set_unique_id=AsyncMock(),
-            _verified_identity_updates=lambda current, serial: (
-                SamsungIPControlConfigFlow._verified_identity_updates(
-                    flow, current, serial
-                )
-            ),
-            async_update_reload_and_abort=update_reload_and_abort,
-        )
+        flow = self._identity_flow(entry)
+        update_reload_and_abort = flow.async_update_reload_and_abort
         client = types.SimpleNamespace(
             certificate_fingerprint=None,
             async_pair=AsyncMock(return_value="replacement-token"),
@@ -424,7 +605,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
 
     def _reconfigure_flow(
         self,
-    ) -> tuple[types.SimpleNamespace, types.SimpleNamespace]:
+    ) -> tuple[types.SimpleNamespace, SamsungIPControlConfigFlow]:
         """Return a paired entry and a reconfigure flow stub for it."""
         entry = types.SimpleNamespace(
             entry_id="entry-one",
@@ -440,20 +621,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             },
             async_get_active_flows=Mock(return_value=[]),
         )
-        flow = types.SimpleNamespace(
-            hass=types.SimpleNamespace(config_entries=FakeConfigEntries([entry])),
-            _get_reconfigure_entry=Mock(return_value=entry),
-            async_set_unique_id=AsyncMock(),
-            async_show_form=lambda **kwargs: {"type": "form", **kwargs},
-            async_update_reload_and_abort=Mock(return_value={"type": "abort"}),
-        )
-        flow._verified_identity_updates = lambda current, serial: (
-            SamsungIPControlConfigFlow._verified_identity_updates(flow, current, serial)
-        )
-        flow.async_step_reconfigure_pair = lambda user_input=None: (
-            SamsungIPControlConfigFlow.async_step_reconfigure_pair(flow, user_input)
-        )
-        return entry, flow
+        return entry, self._identity_flow(entry)
 
     async def test_reconfigure_pairs_again_when_the_token_is_rejected(self) -> None:
         entry, flow = self._reconfigure_flow()
