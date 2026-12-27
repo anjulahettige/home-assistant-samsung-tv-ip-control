@@ -60,7 +60,7 @@ Home Assistant OS and Supervised users can use a supported file-access add-on. C
 6. Submit the form.
 7. Accept the local IP Remote authorization prompt on the physical TV before the pairing timeout.
 
-The config flow connects without a token, records the TV's SHA-256 certificate fingerprint, requests a Samsung access token, reads the TV serial for a stable unique ID, and validates the connection. Entity and device identifiers use a SHA-256 serial digest. Home Assistant stores the token, certificate fingerprint, and redacted identity metadata in the config entry.
+The config flow connects without a token, records the TV's SHA-256 certificate fingerprint, requests a Samsung access token, and checks the TV's power state and identity. Normally, the TV serial identifies the config entry and a SHA-256 digest of the serial identifies its entities and device. If the TV reports that it lacks `getDeviceInformation` (`-32601`), the integration derives the ID from the pinned certificate. Home Assistant stores the token, fingerprint, and identity data in the config entry and redacts them from integration diagnostics.
 
 The certificate trust is trust on first use. Complete first pairing on a trusted LAN while physically observing the expected TV prompt. A later certificate change blocks token transmission.
 
@@ -140,7 +140,7 @@ The first-party card requires no Mushroom, Card Mod, Button Card, or other HACS 
 
 ## Update connection details
 
-Use the integration's **Reconfigure** action when the TV address, port, or Wake-on-LAN MAC changes. The flow validates the existing certificate pin, access token, and physical TV serial before saving the new connection details. If the TV rejects the saved token, the flow requests a new pairing prompt on the TV and still validates the certificate pin and serial before saving. When a reauthentication request is already open, complete that request instead.
+Use the integration's **Reconfigure** action when the TV address, port, or Wake-on-LAN MAC changes. The flow validates the existing certificate pin, access token, and TV identity before saving the new connection details. If the TV rejects the saved token, the flow requests a new pairing prompt on the TV and repeats the identity checks. When a reauthentication request is already open, complete that request instead.
 
 A certificate mismatch stops before token transmission. Verify the TV, address assignment, and network path. Remove and add the integration only after deciding to trust the replacement certificate.
 
@@ -154,7 +154,7 @@ When the TV rejects the stored token, Home Assistant starts reauthentication.
 4. Submit the confirmation form.
 5. Accept the new local IP Remote authorization prompt on the physical TV.
 
-Reauthentication replaces the token after verifying the pinned certificate and the same TV serial. Config entries using an older identity format migrate only after the integration validates the physical TV, while their existing entity-registry identity remains attached.
+Reauthentication verifies the pinned certificate and requires the same serial for entries paired by serial. If a firmware update adds a serial to a TV paired by certificate, reauthentication or reconfiguration adopts the serial while keeping the existing entity IDs.
 
 ## Update the integration
 

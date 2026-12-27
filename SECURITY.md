@@ -16,7 +16,7 @@ Security controls include:
 - A read-only state action limited to eight published methods and sent without parameters.
 - TLS `1.2` or newer.
 - SHA-256 certificate pinning before any authenticated payload is sent.
-- Stable serial-based Home Assistant config-entry identity.
+- Serial-based Home Assistant config-entry identity. Only TVs that explicitly reject `getDeviceInformation` with `-32601` can pair using an ID derived from the pinned certificate. Two TVs sharing that certificate cannot be distinguished by this fallback.
 - Six-second command timeouts and a 64 KiB response limit.
 - JSON-RPC version and response-ID validation.
 - Controlled exceptions that omit remote-provided message text.
@@ -115,4 +115,4 @@ Optional AI bridge software runs outside this integration's dependency set. When
 
 ## Supported versions
 
-Version `1.3.1` is the current supported release. Security fixes target the latest published version. Check the changelog and open fixes before reporting a vulnerability that may already be addressed.
+Version `1.3.2` is the current supported release. Security fixes target the latest published version. Check the changelog and open fixes before reporting a vulnerability that may already be addressed.

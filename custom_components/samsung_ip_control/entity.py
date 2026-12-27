@@ -34,7 +34,7 @@ class SamsungIPControlEntity(CoordinatorEntity[SamsungIPControlCoordinator]):
     @property
     def device_info(self) -> DeviceInfo:
         """Return the shared TV device."""
-        details = self.coordinator.device_information
+        details = self.coordinator.device_information or {}
         return DeviceInfo(
             identifiers={
                 (
