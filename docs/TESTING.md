@@ -63,6 +63,7 @@ The base suite uses Python's standard library and does not connect to Home Assis
 - Stable serial-based config-entry identity.
 - Pairing and polling when `getDeviceInformation` returns `-32601`, with no repeated metadata requests during polling.
 - Duplicate certificate rejection, preservation of serial checks, and stable entity IDs when a serial becomes available.
+- Brand icon dimensions of 256×256 for the standard icon and 512×512 for the high-resolution icon.
 - Reauthentication replacing only a rejected token after certificate and serial identity validation.
 - Reconfiguration pairing again after a token rejection, saving the new token and connection details only after certificate and serial identity validation, refusing a different TV, and deferring to an open reauthentication flow.
 - A verified legacy entry establishing its missing certificate pin only inside reauthentication.

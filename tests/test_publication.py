@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 MANIFEST = ROOT / "custom_components" / "samsung_ip_control" / "manifest.json"
-BRAND_ICON = ROOT / "custom_components" / "samsung_ip_control" / "brand" / "icon.png"
+BRAND_DIR = ROOT / "custom_components" / "samsung_ip_control" / "brand"
 PUBLICATION_TEST = Path(__file__).resolve()
 IPV4_PATTERN = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 MAC_PATTERN = re.compile(
@@ -229,12 +229,13 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(manifest["requirements"], [])
         self.assertEqual(manifest["dependencies"], ["http"])
 
-    def test_hacs_brand_icon_is_valid_square_png(self) -> None:
-        content = BRAND_ICON.read_bytes()
-        self.assertEqual(content[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(content[12:16], b"IHDR")
-        width, height = struct.unpack(">II", content[16:24])
-        self.assertEqual((width, height), (512, 512))
+    def test_brand_icons_match_hassfest_dimensions(self) -> None:
+        for name, size in (("icon.png", 256), ("icon@2x.png", 512)):
+            with self.subTest(name=name):
+                content = (BRAND_DIR / name).read_bytes()
+                self.assertEqual(content[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(content[12:16], b"IHDR")
+                self.assertEqual(struct.unpack(">II", content[16:24]), (size, size))
 
     def test_release_uses_mit_license(self) -> None:
         license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")

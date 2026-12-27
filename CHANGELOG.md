@@ -7,6 +7,7 @@ All notable changes to Samsung TV IP Control are documented here.
 ### Integration
 
 - Fixed pairing and state updates on TVs that report `getDeviceInformation` as unsupported, including the [UN40F6000FFXZA report](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/57). On these TVs, the integration identifies the TV by its pinned certificate and leaves the model, firmware, and serial blank.
+- Supplied a 256×256 integration icon and kept the original 512×512 image for high-resolution displays.
 
 ## [1.3.1] - 2026-12-13
 
