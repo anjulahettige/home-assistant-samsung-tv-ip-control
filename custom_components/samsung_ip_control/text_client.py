@@ -133,18 +133,39 @@ class SamsungTextInputClient:
                 async with asyncio.timeout(TEXT_COMMAND_TIMEOUT):
                     await self._async_send_input_string(websocket, text)
                     if submit:
-                        await websocket.send_json(
-                            {
-                                "method": "ms.remote.control",
-                                "params": {"TypeOfRemote": "SendInputEnd"},
-                            }
-                        )
+                        await self._async_send_input_end(websocket)
             except ClientError, TimeoutError:
                 await self._async_close_session_locked()
                 raise SamsungTextInputTransportError(
                     "The TV text-input connection closed during the command"
                 ) from None
             self._schedule_idle_close_locked()
+
+    async def async_finish_input(self) -> None:
+        """End the TV text-input sequence and leave the entered text unchanged."""
+        if not self._token:
+            raise SamsungTextInputAuthError("Text input is not paired")
+        async with self._session_lock:
+            websocket = await self._async_get_session()
+            try:
+                async with asyncio.timeout(TEXT_COMMAND_TIMEOUT):
+                    await self._async_send_input_end(websocket)
+            except ClientError, TimeoutError:
+                await self._async_close_session_locked()
+                raise SamsungTextInputTransportError(
+                    "The TV text-input connection closed during the command"
+                ) from None
+            self._schedule_idle_close_locked()
+
+    @staticmethod
+    async def _async_send_input_end(websocket: ClientWebSocketResponse) -> None:
+        """End the input sequence; its visible effect depends on the application."""
+        await websocket.send_json(
+            {
+                "method": "ms.remote.control",
+                "params": {"TypeOfRemote": "SendInputEnd"},
+            }
+        )
 
     @staticmethod
     async def _async_send_input_string(

@@ -104,6 +104,9 @@
     "channel_failed": {
       "message": "The TV did not tune to the channel. Confirm it is reachable and the tuner has stored channels."
     },
+    "invalid_text": {
+      "message": "Enter printable text of at most {maximum} characters."
+    },
     "app_not_installed": {
       "message": "{app} is not installed on the TV, or its application ID is wrong for this model."
     },

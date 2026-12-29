@@ -6,6 +6,7 @@ All notable changes to Samsung TV IP Control are documented here.
 
 ### Integration
 
+- `media_player.play_media` accepts media type `send_text`, which sets the complete value of the active text field like the `samsung_ip_control.send_text` action. Third-party remote cards whose Samsung keyboard uses this media type can target the media player directly. Their Enter key, sent as media type `send_key` with `KEY_ENTER`, finishes the input.
 - Added **Additional applications** under **Configure**. Each entry is a name and a Tizen application ID. `media_player.play_media` with media type `app` launches a listed application by its name or ID through the TV's local application service on port `8001`, and screen detection recognizes it alongside the six built-in applications. The list is empty by default, and an application that is not listed is still rejected.
 
 ## [1.3.2] - 2026-12-27
