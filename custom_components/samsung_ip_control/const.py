@@ -124,6 +124,12 @@ APP_STATE_IDS = {
 VOLUME_STEP = 0.01
 MAX_VOLUME = 100
 
+# Media type that remote-card keyboards use for the active text field.
+MEDIA_TYPE_SEND_TEXT = "send_text"
+# The same keyboards send Enter as a key, which finishes the input.
+MEDIA_TYPE_SEND_KEY = "send_key"
+KEY_ENTER = "KEY_ENTER"
+
 # Samsung publishes 0-999 as the direct channel range.
 MAX_CHANNEL = 999
 

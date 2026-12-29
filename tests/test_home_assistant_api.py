@@ -901,6 +901,84 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 player, MediaType.VIDEO, "https://example.invalid/video"
             )
 
+    async def test_play_media_sets_text_in_the_active_field(self) -> None:
+        text_client = types.SimpleNamespace(async_send_text=AsyncMock())
+        player = types.SimpleNamespace(_text_client=text_client)
+        # An empty value clears the field, as in the send_text action.
+        for text in ("h", "ha", ""):
+            await SamsungIPControlMediaPlayer.async_play_media(
+                player, "send_text", text
+            )
+        self.assertEqual(
+            text_client.async_send_text.await_args_list,
+            [unittest.mock.call(text) for text in ("h", "ha", "")],
+        )
+
+    async def test_play_media_enter_finishes_the_input(self) -> None:
+        text_client = types.SimpleNamespace(async_finish_input=AsyncMock())
+        player = types.SimpleNamespace(_text_client=text_client)
+        await SamsungIPControlMediaPlayer.async_play_media(
+            player, "send_key", "KEY_ENTER"
+        )
+        text_client.async_finish_input.assert_awaited_once_with()
+
+        # Other keys belong to the remote entity's allowlist.
+        with self.assertRaises(ValueError):
+            await SamsungIPControlMediaPlayer.async_play_media(
+                player, "send_key", "KEY_POWER"
+            )
+
+    async def test_finishing_input_sends_no_text(self) -> None:
+        client = SamsungTextInputClient(
+            types.SimpleNamespace(),
+            "192.0.2.1",
+            token="token",
+            certificate_fingerprint="A" * 64,
+        )
+        websocket = FakeTextWebSocket()
+        client._async_open = AsyncMock(  # type: ignore[method-assign]
+            return_value=(websocket, {"event": "ms.channel.connect"})
+        )
+        await client.async_finish_input()
+        self.assertEqual(
+            websocket.sent,
+            [
+                {
+                    "method": "ms.remote.control",
+                    "params": {"TypeOfRemote": "SendInputEnd"},
+                }
+            ],
+        )
+        await client.async_close()
+
+    async def test_play_media_rejects_unusable_text_without_echoing_it(self) -> None:
+        text_client = types.SimpleNamespace(async_send_text=AsyncMock())
+        player = types.SimpleNamespace(_text_client=text_client)
+        for text in ("two\nlines", "x" * (MAX_TEXT_LENGTH + 1)):
+            with self.assertRaises(ServiceValidationError) as raised:
+                await SamsungIPControlMediaPlayer.async_play_media(
+                    player, "send_text", text
+                )
+            self.assertNotIn(text, str(raised.exception.translation_placeholders))
+        text_client.async_send_text.assert_not_awaited()
+
+    async def test_text_failures_are_translated_on_both_entities(self) -> None:
+        failing = types.SimpleNamespace(
+            async_send_text=AsyncMock(side_effect=SamsungTextInputProtocolError("no"))
+        )
+        for text_client, key in (
+            (None, "text_input_not_configured"),
+            (failing, "text_input_failed"),
+        ):
+            entity = types.SimpleNamespace(_text_client=text_client)
+            for send in (
+                SamsungIPControlMediaPlayer.async_play_media(entity, "send_text", "h"),
+                SamsungIPControlRemote.async_send_text(entity, "h"),
+            ):
+                with self.assertRaises(HomeAssistantError) as raised:
+                    await send
+                self.assertEqual(raised.exception.translation_key, key)
+
     async def test_remote_commands_publish_without_blocking_on_a_refresh(self) -> None:
         client = types.SimpleNamespace(
             async_power_on=AsyncMock(),
