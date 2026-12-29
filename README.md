@@ -33,17 +33,23 @@ The integration uses the independent `samsung_ip_control` domain and leaves Home
 
 ## Compatibility
 
-The primary control path requires Samsung's local HTTPS JSON-RPC Consumer IP Control service on TCP port `1516`. TVs limited to Samsung's WebSocket remote API are outside this integration's compatibility boundary.
+You'll need Home Assistant `2026.8.0` or newer and a TV with Samsung's **IP Remote** setting and HTTPS Consumer IP Control on TCP port `1516`. A WebSocket remote connection alone won't work.
 
-The current release supports Home Assistant `2026.8.0` or newer and was validated with:
+### Samsung TV model guide
 
-- Home Assistant `2026.8.2` in Home Assistant Container.
-- Samsung model identifier `25_RSM_QD` with firmware `T-RSMFDEUC-0090-1296.8`.
-- Local IP Remote enabled on port `1516`.
-- Optional secure WebSocket text input on port `8002`.
-- Logitech Harmony Elite and Hub through Home Assistant Emulated Roku.
+These series are likely matches where IP Remote is available. Check the setting on your TV because features vary by region and firmware.
 
-Model, firmware, region, installed applications, and active TV screen can affect individual commands. Review the [tested hardware and per-command results](docs/COMPATIBILITY.md) before installation.
+| Model year | OLED | Neo QLED | Other series |
+| --- | --- | --- | --- |
+| 2026 | S99H, S95H, S90H, S85H | QN80H, QN70H | Micro RGB R95H and R85H, The Frame LS03HA, The Frame Pro LS03HW |
+| 2025 | S95F, S90F, S85F | QN90F, QN80F, QN70F | The Frame LS03FA, The Frame Pro LS03FW |
+| 2024 | S95D, S90D, S85D | QN95D, QN90D, QN85D | The Frame LS03D |
+| 2023 | S95C, S90C | QN95C, QN90C, QN85C | |
+| 2022 | S95B | QN95B, QN90B, QN85B | The Frame LS03B |
+
+On recent TVs, open **Settings > All Settings > Connections > Network > Expert Settings**. Turn on **Power On with Mobile** and **IP Remote**, then [pair the TV](#pair-the-tv).
+
+The [original test setup](docs/COMPATIBILITY.md#physically-tested-matrix) used a Samsung `25_RSM_QD` with Home Assistant Container and Logitech Harmony Elite. See [model-specific results and sources](docs/COMPATIBILITY.md#samsung-tv-model-guide) for the S95F, QN85D, and F6000, including which features worked on each TV.
 
 ## Installation
 

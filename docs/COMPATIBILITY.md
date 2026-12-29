@@ -6,8 +6,6 @@ The primary integration requires an HTTPS JSON-RPC service on TCP port `1516` an
 
 The integration uses the TV's `serialNumber` as the Home Assistant config-entry unique ID. If `getDeviceInformation` returns `-32601` (method not found), it uses an ID derived from the pinned TLS certificate instead. A successful response with no serial still blocks setup.
 
-The [UN40F6000FFXZA reporter](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/57) confirmed pairing, power, and exact volume with a certificate-based workaround. The integration's fallback has been tested with simulated responses.
-
 The tested TV serializes JSON-RPC response identifiers as strings. The client therefore sends monotonically increasing decimal-string identifiers and requires an exact response match. This preserves response correlation without accepting loose numeric/string coercion.
 
 The integration uses these methods:
@@ -34,14 +32,37 @@ Optional text input has a second compatibility boundary. The TV must expose the 
 
 The integration independently pins this endpoint's TLS certificate, stores its separate token in config-entry options, reuses a session for consecutive complete-value snapshots, and closes it after 30 idle seconds. An empty snapshot clears the field. The tested TV required the snapshot flow without `custom.remote.textReceived`; the maintained `samsungtvws` library notes that some other TVs require that compatibility broadcast before first input. Text support therefore has both a TV-model lifecycle boundary and an application boundary.
 
-## Samsung model-year boundary
+## Samsung TV model guide
 
-Samsung's official [Consumer IP Control worksheet](https://image-us.samsung.com/SamsungUS/samsungbusiness/tv-ci-resources/Samsung-IP-Control.pdf) says the protocol is generally similar across model years and identifies a one-time port-address change in 2020. Samsung therefore describes two basic compatibility groups:
+Use the [series list](../README.md#samsung-tv-model-guide) to find your TV. The letters and numbers around the series vary by screen size and market. For example, `QE65QN85D` belongs to the QN85D series.
 
-- 2019 and earlier.
-- 2020 and later.
+### Results by model
 
-The worksheet does not map either group to this project's tested port `1516`. Port reachability, pairing, device-information output, and every command must be verified for each reported model. The current evidence covers one TV only and cannot establish support for either whole group.
+| Samsung TV | What worked | Details |
+| --- | --- | --- |
+| 2025 OLED S95F | Text entry and Enter in Nebula search. Nebula, Disney+, and Apple TV launched and were detected. Disney+ also launched from standby. | [Keyboard report](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/pull/64) and [application report](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/62). YouTube ignored text on this TV. |
+| 2024 Neo QLED QN85D (`QE65QN85D`) | Tuner selection, channel tuning, exact volume, app detection, and resuming apps from standby. | The [owner's report](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/43) also confirms four wake cycles without state flicker on v1.3.1. |
+| F6000 (`UN40F6000FFXZA`) | Pairing, power, and exact volume with a certificate-based workaround. | [This TV](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/57) returns `-32601` for `getDeviceInformation`. Release v1.3.2 introduced a fallback for that response. |
+
+### How to check your TV
+
+1. On a trusted network, open **Settings > All Settings > Connections > Network > Expert Settings**. On older sets, look under **General > Network**.
+2. Turn on **Power On with Mobile**, then **IP Remote**. On some sets the second setting is called **IP Control**.
+3. [Pair the TV in Home Assistant](../README.md#pair-the-tv) on port `1516`. After accepting the TV prompt, check that the media player shows the current power state and input.
+4. Check optional features separately. App detection and custom app launches use port `8001`. Text input requires separate pairing on port `8002` and a compatible text field.
+
+### Model sources
+
+Samsung's [Consumer IP Control worksheet](https://image-us.samsung.com/SamsungUS/samsungbusiness/tv-ci-resources/Samsung-IP-Control.pdf) describes a port change in 2020 and broadly similar commands since then. The [Control4 TV driver catalog](https://drivers.control4.com/support/?manufacturer=Samsung&proxy=tv&control=ip) lists IP drivers for variants of the 2022–2025 series in the [README](../README.md#samsung-tv-model-guide). Search for a full model code such as `QN65S90FAFXZA`.
+
+For 2026, Samsung's manuals describe **IP Remote** under **Connecting an IP control device to the TV** on page 13. Open **Manuals & Downloads** on the Samsung support page for your series.
+
+- **OLED**  [S99H](https://www.samsung.com/uk/support/model/QE65S99HATXXU/), [S95H](https://www.samsung.com/uk/support/model/QE55S95HFTXXU/), [S90H](https://www.samsung.com/uk/support/model/QE65S90HAEXXU/), [S85H](https://www.samsung.com/uk/support/model/QE65S85HAEXXU/)
+- **Neo QLED**  [QN80H](https://www.samsung.com/uk/support/model/QE65QN80HAUXXU/), [QN70H](https://www.samsung.com/uk/support/model/QE65QN70HAUXXU/)
+- **Micro RGB**  [R95H](https://www.samsung.com/uk/support/model/MRE65R95HATXXU/), [R85H](https://www.samsung.com/uk/support/model/MRE65R85HAUXXU/)
+- [The Frame LS03HA](https://www.samsung.com/uk/support/model/QE65LS03HAUXXU/) and [The Frame Pro LS03HW](https://www.samsung.com/uk/support/model/QE65LS03HWUXXU/)
+
+Samsung notes that IP Remote availability varies by model and region. Successful pairing and state updates on port `1516` are the practical check for your specific TV.
 
 ## Physically tested matrix
 
