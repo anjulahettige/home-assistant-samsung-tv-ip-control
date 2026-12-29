@@ -19,12 +19,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import SamsungIPControlConfigEntry, SamsungIPControlRuntimeData
 from .client import SamsungIPControlError
 from .const import DOMAIN, REMOTE_COMMANDS
-from .entity import SamsungIPControlEntity
-from .text_client import (
-    SamsungTextInputAuthError,
-    SamsungTextInputCertificateError,
-    SamsungTextInputError,
-)
+from .entity import SamsungIPControlEntity, entity_text_client
 
 PARALLEL_UPDATES = 1
 
@@ -72,28 +67,8 @@ class SamsungIPControlRemote(SamsungIPControlEntity, RemoteEntity):
 
     async def async_send_text(self, text: str, submit: bool = False) -> None:
         """Send non-sensitive text to the TV's active on-screen input."""
-        if self._text_client is None:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="text_input_not_configured",
-            )
-        try:
-            await self._text_client.async_send_text(text, submit=submit)
-        except SamsungTextInputAuthError:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="text_input_authentication_failed",
-            ) from None
-        except SamsungTextInputCertificateError:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="text_input_certificate_mismatch",
-            ) from None
-        except SamsungTextInputError:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="text_input_failed",
-            ) from None
+        with entity_text_client(self._text_client) as text_client:
+            await text_client.async_send_text(text, submit=submit)
 
     async def async_read_state(self, method: str) -> dict[str, object]:
         """Return the TV's raw answer to one allowlisted read-only method."""
