@@ -148,16 +148,13 @@ data:
 
 The integration wakes the TV when needed and sends `POST /api/v2/applications/<application ID>` to the TV's local application service on port `8001`. Only listed applications are sent. An entry with the same name as a built-in media ID, such as `netflix`, takes precedence over it. The remote entity's `app_*` commands are unchanged.
 
-Use the numeric ID, which Samsung's web page for the application also shows as `appId`. An application can also answer to a package-style ID such as `SrAoJxGQUf.ARD`. On the 2025 S95F below, that form launched applications but always reported `visible: false`, so they were never detected.
+### Find an application ID
 
-These IDs were detected on that S95F. Apple TV, Nebula, and Disney+ were also launched with them:
+1. Open Samsung's [TV application list](https://www.samsung.com/us/tvs/smart-tv/samsung-tv-apps/). For an application that is not listed there, try the same page for your country by replacing `/us/` in the address.
+2. Open the application's page. Its address ends in `?appId=` followed by the numeric ID. For Nebula, that is `?appId=3202303030290`.
+3. To check the ID against your TV, turn it on and open `http://<TV address>:8001/api/v2/applications/<application ID>` in a browser on the same network. The TV may ask whether to allow the device. It answers with the application's name when it is installed, and with code `404` otherwise.
 
-| Application | Application ID |
-| --- | --- |
-| Apple TV | `3201807016597` |
-| ARD Mediathek | `3201412000679` |
-| Disney+ | `3201901017640` |
-| Nebula | `3202303030290` |
+Use the numeric ID. An application can also answer to a package-style ID such as `SrAoJxGQUf.ARD`. On a tested 2025 S95F, that form launched applications but always reported `visible: false`, so they were never detected.
 
 ## Detected applications
 

@@ -101,7 +101,7 @@ Both options are off by default and neither needs another pairing.
 2. Select **Configure**.
 3. Enable **Turn on with the power key** when the TV resumes its last input or application after its own remote's power key and opens Samsung Home after Home Assistant's power-on.
 4. Enable **Detect the screen shown on the TV** to have `surface`, `app_id`, and `app_name` follow Samsung Home and six common applications, including changes made with the TV's own remote.
-5. Optionally add entries under **Additional applications** to launch and detect applications that are not built in. See [additional applications](COMMANDS.md#additional-applications).
+5. Optionally add entries under **Additional applications** to launch and detect applications that are not built in. See [how to find an application ID](COMMANDS.md#find-an-application-id).
 6. Submit. The integration reloads with the new options.
 
 Screen detection needs the TV's application status service on TCP port `8001` to answer Home Assistant. On a reported set that required Home Assistant to be allowed under the TV's **Device Connection Manager** and to be on the TV's own subnet. The service is unauthenticated plain HTTP; read the [screen-detection boundary](../SECURITY.md#optional-screen-detection-boundary) first.
