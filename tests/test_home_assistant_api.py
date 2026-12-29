@@ -16,7 +16,7 @@ try:
         MediaPlayerEntityFeature,
         MediaType,
     )
-    from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PORT
+    from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, CONF_PORT
     from homeassistant.core import SupportsResponse
     from homeassistant.exceptions import (
         ConfigEntryAuthFailed,
@@ -60,6 +60,8 @@ from custom_components.samsung_ip_control.config_flow import (
 )
 from custom_components.samsung_ip_control.const import (
     APP_STATE_IDS,
+    CONF_APP_ID,
+    CONF_APPS,
     CONF_CERTIFICATE_FINGERPRINT,
     CONF_ENTITY_IDENTITY,
     CONF_POWER_ON_RESUME,
@@ -748,6 +750,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 CONF_TEXT_INPUT_PORT: 8002,
                 CONF_POWER_ON_RESUME: False,
                 CONF_SCREEN_DETECTION: False,
+                CONF_APPS: [],
                 "unrelated_option": "retained",
             },
         )
@@ -1934,6 +1937,57 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                     raised.exception.translation_placeholders, {"app": "Nebula"}
                 )
                 coordinator.async_apply_local_state.assert_not_called()
+
+    def _options_flow(self, options: dict[str, object]) -> SamsungIPControlOptionsFlow:
+        flow = object.__new__(SamsungIPControlOptionsFlow)
+        patcher = patch.object(
+            SamsungIPControlOptionsFlow,
+            "config_entry",
+            types.SimpleNamespace(options=options),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        flow.async_create_entry = Mock(side_effect=lambda *, title, data: data)
+        flow.async_show_form = Mock(side_effect=lambda **kwargs: kwargs)
+        return flow
+
+    async def test_options_store_clear_and_keep_applications(self) -> None:
+        form = {CONF_TEXT_INPUT_ENABLED: False, CONF_TEXT_INPUT_PORT: 8002}
+        stored = [{CONF_NAME: "Nebula", CONF_APP_ID: self.NEBULA_ID}]
+        entered = [{CONF_NAME: " Nebula ", CONF_APP_ID: f" {self.NEBULA_ID} "}]
+        for current, submitted, expected in (
+            ({}, {CONF_APPS: entered}, stored),
+            (
+                {},
+                {CONF_APPS: [{CONF_NAME: "ARD", CONF_APP_ID: "SrAoJxGQUf.ARD"}]},
+                [{CONF_NAME: "ARD", CONF_APP_ID: "SrAoJxGQUf.ARD"}],
+            ),
+            ({CONF_APPS: stored}, {CONF_APPS: []}, []),
+            ({CONF_APPS: stored}, {}, stored),
+        ):
+            with self.subTest(expected=expected, submitted=submitted):
+                flow = self._options_flow(current)
+                result = await flow.async_step_init({**form, **submitted})
+                self.assertEqual(result[CONF_APPS], expected)
+
+    async def test_options_reject_unusable_applications(self) -> None:
+        form = {CONF_TEXT_INPUT_ENABLED: False, CONF_TEXT_INPUT_PORT: 8002}
+        nebula = {CONF_NAME: "Nebula", CONF_APP_ID: self.NEBULA_ID}
+        for apps in (
+            [{CONF_NAME: "", CONF_APP_ID: "123"}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: ""}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: "../../ms/art"}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: ".."}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: "123?x=1"}],
+            [nebula, {**nebula, CONF_NAME: "Other"}],
+            [nebula, {CONF_NAME: "nebula", CONF_APP_ID: "123"}],
+            [{CONF_NAME: f"App {i}", CONF_APP_ID: str(i)} for i in range(21)],
+        ):
+            with self.subTest(apps=apps[:2]):
+                flow = self._options_flow({})
+                result = await flow.async_step_init({**form, CONF_APPS: apps})
+                self.assertEqual(result["errors"], {CONF_APPS: "invalid_apps"})
+                flow.async_create_entry.assert_not_called()
 
     async def test_read_state_returns_raw_answers_and_rejection_codes(self) -> None:
         client = types.SimpleNamespace(
