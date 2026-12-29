@@ -321,7 +321,7 @@ class SamsungIPControlClient:
         air or cable selection, so both are read back from the current channel.
         """
         number = self._normalize_channel(channel)
-        await self._async_ensure_powered_on()
+        await self.async_ensure_powered_on()
         current = await self.async_get_channel()
         if current is None:
             # No channel is readable from another input, so move to the tuner.
@@ -395,7 +395,7 @@ class SamsungIPControlClient:
         except KeyError as ex:
             raise ValueError(f"Unsupported source: {source}") from ex
 
-        await self._async_ensure_powered_on()
+        await self.async_ensure_powered_on()
 
         await self._async_request("inputSourceControl", {"inputSource": api_source})
         if reliable:
@@ -418,10 +418,10 @@ class SamsungIPControlClient:
             api_app = APP_TO_API[normalized]
         except KeyError as ex:
             raise ValueError(f"Unsupported application: {app}") from ex
-        await self._async_ensure_powered_on()
+        await self.async_ensure_powered_on()
         await self._async_request("directAccessControl", {"applicationName": api_app})
 
-    async def _async_ensure_powered_on(self) -> None:
+    async def async_ensure_powered_on(self) -> None:
         """Ensure the TV is awake before an input or application command."""
         try:
             power_on = await self.async_get_power()

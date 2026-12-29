@@ -39,6 +39,7 @@ class SamsungIPControlRuntimeData:
     """Runtime objects shared by integration platforms."""
 
     client: SamsungIPControlClient
+    app_client: SamsungAppStateClient
     coordinator: SamsungIPControlCoordinator
     text_client: SamsungTextInputClient | None
 
@@ -72,10 +73,13 @@ async def async_setup_entry(
         certificate_fingerprint=entry.data[CONF_CERTIFICATE_FINGERPRINT],
         power_on_resume=entry.options.get(CONF_POWER_ON_RESUME, False),
     )
-    app_client = None
-    if entry.options.get(CONF_SCREEN_DETECTION):
-        app_client = SamsungAppStateClient(hass, entry.data[CONF_HOST])
-    coordinator = SamsungIPControlCoordinator(hass, client, app_client)
+    app_client = SamsungAppStateClient(hass, entry.data[CONF_HOST])
+    # Without screen detection the client only launches configured applications.
+    coordinator = SamsungIPControlCoordinator(
+        hass,
+        client,
+        app_client if entry.options.get(CONF_SCREEN_DETECTION) else None,
+    )
     await coordinator.async_config_entry_first_refresh()
 
     text_client = None
@@ -99,6 +103,7 @@ async def async_setup_entry(
 
     entry.runtime_data = SamsungIPControlRuntimeData(
         client=client,
+        app_client=app_client,
         coordinator=coordinator,
         text_client=text_client,
     )

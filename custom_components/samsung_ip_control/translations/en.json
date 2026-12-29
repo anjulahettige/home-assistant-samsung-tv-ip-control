@@ -100,6 +100,12 @@
     },
     "channel_failed": {
       "message": "The TV did not tune to the channel. Confirm it is reachable and the tuner has stored channels."
+    },
+    "app_not_installed": {
+      "message": "{app} is not installed on the TV, or its application ID is wrong for this model."
+    },
+    "app_launch_failed": {
+      "message": "The TV did not launch {app}. Confirm it is reachable and that Home Assistant is allowed in its Device Connection Manager."
     }
   },
   "services": {
