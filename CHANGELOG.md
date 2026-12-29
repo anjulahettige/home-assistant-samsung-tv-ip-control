@@ -6,7 +6,7 @@ All notable changes to Samsung TV IP Control are documented here.
 
 ### Integration
 
-- `media_player.play_media` accepts media type `send_text`, which sets the complete value of the active text field like the `samsung_ip_control.send_text` action. Third-party remote cards whose Samsung keyboard uses this media type can target the media player directly.
+- `media_player.play_media` accepts media type `send_text`, which sets the complete value of the active text field like the `samsung_ip_control.send_text` action. Third-party remote cards whose Samsung keyboard uses this media type can target the media player directly. Their Enter key, sent as media type `send_key` with `KEY_ENTER`, finishes the input.
 
 ## [1.3.2] - 2026-12-27
 

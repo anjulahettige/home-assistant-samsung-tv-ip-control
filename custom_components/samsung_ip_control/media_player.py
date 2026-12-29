@@ -20,8 +20,10 @@ from .client import SamsungIPControlError
 from .const import (
     APP_TO_API,
     DOMAIN,
+    KEY_ENTER,
     MAX_CHANNEL,
     MAX_VOLUME,
+    MEDIA_TYPE_SEND_KEY,
     MEDIA_TYPE_SEND_TEXT,
     SOURCE_TO_API,
     SOURCE_TV,
@@ -190,6 +192,10 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
                 )
             with entity_text_client(self._text_client) as text_client:
                 await text_client.async_send_text(media_id)
+            return
+        if media_type == MEDIA_TYPE_SEND_KEY and media_id == KEY_ENTER:
+            with entity_text_client(self._text_client) as text_client:
+                await text_client.async_finish_input()
             return
         if media_type not in (MediaType.APP, MediaType.APPS):
             raise ValueError(f"Unsupported media type: {media_type}")

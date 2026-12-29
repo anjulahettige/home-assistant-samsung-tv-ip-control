@@ -193,7 +193,7 @@ data:
 
 Each action sets the complete field value with up to 200 printable characters. Send an empty `text` value to clear the active field. Consecutive calls reuse one paired WebSocket session for 30 idle seconds and consume `imeStart`, `imeUpdate`, and `imeEnd` without retaining the TV's text payload. `submit: true` sends Samsung's `SendInputEnd` message; application behavior varies, so test it separately. The action does not navigate to a field or guarantee that an application accepts IME input. On the tested TV, the sequence `h`, `ha`, `h`, and empty visibly performed typing, Backspace-equivalent replacement, and an exact clear in Samsung Settings. YouTube ignored both this action and SmartThings text, confirming that field as application-limited. Treat third-party application keyboards as unsupported until physically proven on the specific model and firmware.
 
-The media player accepts the same complete-value text through `media_player.play_media` with media type `send_text`, for third-party remote cards whose Samsung keyboard sends it. It never ends the input sequence.
+The media player accepts the same complete-value text through `media_player.play_media` with media type `send_text`, for third-party remote cards whose Samsung keyboard sends it. Media type `send_key` with media ID `KEY_ENTER` sends `SendInputEnd` without changing the text, like Enter on those keyboards. No other key is accepted there.
 
 Do not send passwords, access codes, personal data, or other secrets through `samsung_ip_control.send_text` or `media_player.play_media`. Home Assistant service-call events, automation YAML, blueprints, traces, backups, and debug material can retain action data.
 
