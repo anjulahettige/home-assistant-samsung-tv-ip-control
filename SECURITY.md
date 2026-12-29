@@ -46,7 +46,7 @@ Treat TV addresses, MACs, serials, certificate fingerprints, entity IDs that con
 
 Samsung's Consumer IP command sheets provide no text method for port `1516`. Text input therefore uses the TV's separate local WebSocket IME service only when explicitly enabled through **Configure**. The options flow pins that service's certificate before requesting its separate authorization token. A later certificate mismatch blocks before the token is sent.
 
-The Developer Tools action sends text to whichever TV input field currently owns IME focus. It cannot determine whether that field is a search box, account field, or password field. Use that action only for non-sensitive, visible text. Never place passwords, access codes, tokens, personal data, or private searches in service calls, automations, scripts, blueprints, or AI prompts because Home Assistant service-call events, traces, YAML, backups, logs, and connected tools can retain action data.
+Both `samsung_ip_control.send_text` and `media_player.play_media` with media type `send_text` send text to the active TV input field. Neither action can tell whether the field is a search box, account field, or password field. Use these actions only for non-sensitive, visible text. Never place passwords, access codes, tokens, personal data, or private searches in service calls, automations, scripts, blueprints, or AI prompts because Home Assistant service-call events, traces, YAML, backups, logs, and connected tools can retain action data.
 
 The first-party card uses a dedicated authenticated HTTP API endpoint for interactive text. It checks the current user's entity-control permission and accepts only an entity owned by this integration. The handler bounds and validates the JSON body, creates no service call, event, automation, script, trace, state, or integration log record, never echoes the entered text, and applies `Cache-Control: no-store` to success and error responses. The frontend stores no last-synchronized plaintext and clears the DOM field when it loses focus or unloads.
 
@@ -65,9 +65,9 @@ Samsung serves that second endpoint over plain HTTP without a token, so it has n
 - Only the boolean `visible` field is read. Application names come from the integration's own table or the configured entry, never from the response.
 - Each response is limited to 16 KiB and three seconds.
 
-Anyone able to alter traffic between Home Assistant and the TV can therefore change which application or Home screen the integration reports. They gain no control of the TV and no credential. Treat `surface`, `app_id`, and `app_name` as display hints, and keep automations with security consequences on other signals. Leave the option off on a network where that reading cannot be trusted.
+Anyone able to alter traffic between Home Assistant and the TV can therefore change which application or Home screen the integration reports. The integration sends no credentials in these requests. Treat `surface`, `app_id`, and `app_name` as display hints, and keep automations with security consequences on other signals. Leave the option off on a network where that reading cannot be trusted.
 
-Launching an additional application sends `POST` to the same endpoint, with the same limits and a ten-second timeout, only when `media_player.play_media` names a configured application. The list is empty by default, and only the response status is read. This works with screen detection off.
+Launching an additional application sends an unauthenticated HTTP `POST` to the same endpoint, even with screen detection off. The integration accepts only configured applications, ignores redirects, checks only the response status, and sets a ten-second timeout. The list is empty by default. Configure applications only on a trusted network because traffic can be altered in transit.
 
 The power-key wake uses the authenticated, certificate-pinned port `1516` path and adds no new exposure.
 
@@ -117,4 +117,4 @@ Optional AI bridge software runs outside this integration's dependency set. When
 
 ## Supported versions
 
-Version `1.3.2` is the current supported release. Security fixes target the latest published version. Check the changelog and open fixes before reporting a vulnerability that may already be addressed.
+Version `1.4.0` is the current supported release. Security fixes target the latest published version. Check the changelog and open fixes before reporting a vulnerability that may already be addressed.

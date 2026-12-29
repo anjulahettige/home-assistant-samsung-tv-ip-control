@@ -399,6 +399,9 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             )
             remote = SamsungIPControlRemote(entry, runtime)
             details = remote.device_info
+            # Home Assistant 2026.8 returns DeviceInfo as a dictionary.
+            if isinstance(details, dict):
+                details = types.SimpleNamespace(**details)
             self.assertIsNone(details.serial_number)
             self.assertIsNone(details.model)
             self.assertIsNone(details.sw_version)
