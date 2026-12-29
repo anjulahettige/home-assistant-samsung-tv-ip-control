@@ -22,11 +22,13 @@ from .const import (
     DOMAIN,
     MAX_CHANNEL,
     MAX_VOLUME,
+    MEDIA_TYPE_SEND_TEXT,
     SOURCE_TO_API,
     SOURCE_TV,
 )
 from .coordinator import NO_APP, NO_CHANNEL
-from .entity import SamsungIPControlEntity
+from .entity import SamsungIPControlEntity, entity_text_client
+from .text_client import MAX_TEXT_LENGTH
 
 PARALLEL_UPDATES = 1
 
@@ -67,6 +69,7 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
     ) -> None:
         super().__init__(entry, runtime.coordinator, "media_player")
         self._client = runtime.client
+        self._text_client = runtime.text_client
 
     @property
     def state(self) -> MediaPlayerState:
@@ -174,6 +177,19 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
             self.coordinator.async_apply_local_state(
                 source=SOURCE_TV, surface=None, channel=str(channel), **NO_APP
             )
+            return
+        if media_type == MEDIA_TYPE_SEND_TEXT:
+            if len(media_id) > MAX_TEXT_LENGTH or (
+                media_id and not media_id.isprintable()
+            ):
+                # The value is left out, because it may be private.
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="invalid_text",
+                    translation_placeholders={"maximum": str(MAX_TEXT_LENGTH)},
+                )
+            with entity_text_client(self._text_client) as text_client:
+                await text_client.async_send_text(media_id)
             return
         if media_type not in (MediaType.APP, MediaType.APPS):
             raise ValueError(f"Unsupported media type: {media_type}")
