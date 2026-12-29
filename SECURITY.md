@@ -61,11 +61,13 @@ Screen detection is off until **Detect the screen shown on the TV** is enabled t
 Samsung serves that second endpoint over plain HTTP without a token, so it has no certificate to pin. The integration limits what the endpoint can do:
 
 - No access token, cookie, or other credential is sent, and redirects are not followed.
-- Requests go only to the configured TV address, for six application IDs fixed in the integration.
-- Only the boolean `visible` field is read. Application names come from the integration's own table, never from the response.
+- Requests go only to the configured TV address, for the six built-in application IDs and those added under **Additional applications**. An added ID is limited to letters, digits, dots, hyphens, and underscores, so it cannot reach another path.
+- Only the boolean `visible` field is read. Application names come from the integration's own table or the configured entry, never from the response.
 - Each response is limited to 16 KiB and three seconds.
 
 Anyone able to alter traffic between Home Assistant and the TV can therefore change which application or Home screen the integration reports. They gain no control of the TV and no credential. Treat `surface`, `app_id`, and `app_name` as display hints, and keep automations with security consequences on other signals. Leave the option off on a network where that reading cannot be trusted.
+
+Launching an additional application sends `POST` to the same endpoint, with the same limits and a ten-second timeout, only when `media_player.play_media` names a configured application. The list is empty by default, and only the response status is read. This works with screen detection off.
 
 The power-key wake uses the authenticated, certificate-pinned port `1516` path and adds no new exposure.
 

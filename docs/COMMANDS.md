@@ -131,7 +131,33 @@ Set an exact volume with `media_player.volume_set`. Home Assistant's 0.0 to 1.0 
 
 App launch uses `directAccessControl` with Samsung's `applicationName` parameter. The two Vudu values are retained because Samsung publishes both case variants. `Prime Video`, `Amazon Prime`, and `Amazon Prime Video` are accepted aliases for the `amazon` media ID.
 
-Samsung's 2023 sheet also names a newer First Screen App Control by application name for 2021-forward TVs, but the public sheet does not provide its JSON-RPC method or parameter contract. This integration does not send a guessed method or accept arbitrary application names. A future implementation needs an official contract or a sanitized, repeatable hardware trace before it can safely expand beyond the published direct-access list.
+Samsung's 2023 sheet also names a newer First Screen App Control by application name for 2021-forward TVs, but the public sheet does not provide its JSON-RPC method or parameter contract. This integration does not send a guessed method or accept arbitrary application names over IP Control. A future implementation needs an official contract or a sanitized, repeatable hardware trace before it can safely expand beyond the published direct-access list.
+
+## Additional applications
+
+An application missing from the direct-access list can be added under **Configure > Additional applications** with a name of your choice and its Tizen application ID. Launch it by that name or ID:
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.samsung_tv
+data:
+  media_content_type: app
+  media_content_id: Nebula
+```
+
+The integration wakes the TV when needed and sends `POST /api/v2/applications/<application ID>` to the TV's local application service on port `8001`. Only listed applications are sent. An entry with the same name as a built-in media ID, such as `netflix`, takes precedence over it. The remote entity's `app_*` commands are unchanged.
+
+Use the numeric ID, which Samsung's web page for the application also shows as `appId`. An application can also answer to a package-style ID such as `SrAoJxGQUf.ARD`. On the 2025 S95F below, that form launched applications but always reported `visible: false`, so they were never detected.
+
+These IDs were detected on that S95F. Apple TV, Nebula, and Disney+ were also launched with them:
+
+| Application | Application ID |
+| --- | --- |
+| Apple TV | `3201807016597` |
+| ARD Mediathek | `3201412000679` |
+| Disney+ | `3201901017640` |
+| Nebula | `3202303030290` |
 
 ## Detected applications
 
@@ -146,7 +172,7 @@ With **Detect the screen shown on the TV** enabled under **Configure**, the medi
 | Disney+ | `3201901017640` |
 | Spotify | `3201606009684` |
 
-The list is fixed in the integration. Another application leaves both attributes empty, and `surface` falls back to the input. Detection is separate from launching: Apple TV, Disney+, and Spotify are detected and have no launch command, because Samsung's published direct-access list does not include them.
+Applications added under **Additional applications** are detected as well, and a name given there replaces the built-in one for the same ID. Any other application leaves both attributes empty, and `surface` falls back to the input. Detection is separate from launching: Apple TV, Disney+, and Spotify are detected and have no built-in launch command, because Samsung's published direct-access list does not include them. Add them as additional applications to launch them.
 
 ## Read-only state action
 

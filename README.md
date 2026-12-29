@@ -107,7 +107,7 @@ The Developer Tools `samsung_ip_control.send_text` action can appear in Home Ass
 
 ### Power-key wake and screen detection
 
-Two options under **Configure** are off by default. **Turn on with the power key** wakes the TV the way its own remote does, for sets that resume their last input or application after that key and open Samsung Home after the discrete power-on command. **Detect the screen shown on the TV** reports Samsung Home and six common applications, including changes made with the TV's own remote, and fills the media player's `app_id` and `app_name` attributes.
+Two options under **Configure** are off by default. **Turn on with the power key** wakes the TV the way its own remote does, for sets that resume their last input or application after that key and open Samsung Home after the discrete power-on command. **Detect the screen shown on the TV** reports Samsung Home and six common applications, including changes made with the TV's own remote, and fills the media player's `app_id` and `app_name` attributes. Applications that are not built in can be added under **Additional applications** to [launch and detect them](docs/COMMANDS.md#additional-applications).
 
 Application status comes from the TV's unauthenticated local HTTP service on port `8001`. Read the [setup steps](docs/HOME_ASSISTANT_SETUP.md#enable-power-key-wake-and-screen-detection) and the [screen-detection boundary](SECURITY.md#optional-screen-detection-boundary) before enabling it.
 
