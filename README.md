@@ -72,7 +72,7 @@ Use HACS on Home Assistant `2026.10` and older.
 
 ### Manual installation
 
-1. Download the current [`v1.3.2` release](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.3.2).
+1. Download the current [`v1.4.0` release](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.4.0).
 2. Copy only `custom_components/samsung_ip_control` into the Home Assistant configuration directory under `custom_components`.
 3. Run the configuration check supported by the Home Assistant installation type.
 4. Restart Home Assistant.
@@ -103,13 +103,13 @@ Follow the [dashboard setup instructions](examples/dashboards/README.md). A [nat
 
 Compatible TVs can pair a separate secure WebSocket IME connection, normally on port `8002`. Samsung system fields worked on the tested TV; third-party application support varies. The tested YouTube application ignored both this integration and SmartThings text.
 
-The Developer Tools `samsung_ip_control.send_text` action can appear in Home Assistant events and traces, so use it only for non-sensitive text. The first-party card uses a separate authenticated no-store endpoint. Sensitive entry through the card requires HTTPS access to Home Assistant and trusted runtime devices. Read the [text-input security boundary](SECURITY.md#optional-text-input-boundary) before enabling it.
+Third-party remote cards can use the media player's `play_media` action with `send_text` and `send_key` for `KEY_ENTER`. Home Assistant events and traces can retain text sent through either `media_player.play_media` or `samsung_ip_control.send_text`. Use both actions only for non-sensitive text. The first-party card uses a separate authenticated no-store endpoint. Sensitive entry through the card requires HTTPS access to Home Assistant and trusted runtime devices. Read the [text-input security boundary](SECURITY.md#optional-text-input-boundary) before enabling it.
 
 ### Power-key wake and screen detection
 
 Two options under **Configure** are off by default. **Turn on with the power key** wakes the TV the way its own remote does, for sets that resume their last input or application after that key and open Samsung Home after the discrete power-on command. **Detect the screen shown on the TV** reports Samsung Home and six common applications, including changes made with the TV's own remote, and fills the media player's `app_id` and `app_name` attributes. Applications that are not built in can be added under **Additional applications** to [launch and detect them](docs/COMMANDS.md#additional-applications).
 
-Application status comes from the TV's unauthenticated local HTTP service on port `8001`. Read the [setup steps](docs/HOME_ASSISTANT_SETUP.md#enable-power-key-wake-and-screen-detection) and the [screen-detection boundary](SECURITY.md#optional-screen-detection-boundary) before enabling it.
+Screen detection and launching additional applications use the TV's unauthenticated local HTTP service on port `8001`. You can launch configured applications with screen detection off. Read the [setup steps](docs/HOME_ASSISTANT_SETUP.md#enable-power-key-wake-and-screen-detection) and the [screen-detection boundary](SECURITY.md#optional-screen-detection-boundary) before enabling it.
 
 ### Logitech Harmony
 
@@ -143,7 +143,7 @@ Home Assistant's Emulated Roku listener is an unauthenticated local-network API.
 
 ## Project status
 
-Version [`1.3.2`](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.3.2) is the current release. The 52 commands from release `1.1.0` were exercised on the tested setup, with API acceptance and visible TV behavior recorded separately. The tuner source, absolute volume, and channel tuning added in `1.2.0` have their own [evidence table](docs/COMPATIBILITY.md#tuner-absolute-volume-and-channel-evidence), as do the [power-key wake and screen detection](docs/COMPATIBILITY.md#power-key-wake-and-screen-detection-evidence) added in `1.3.0`. Wider model and firmware reports are welcome through the repository's compatibility issue form.
+Version [`1.4.0`](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.4.0) is the current release. The 52 commands from release `1.1.0` were exercised on the tested setup, with API acceptance and visible TV behavior recorded separately. The tuner source, absolute volume, and channel tuning added in `1.2.0` have their own [evidence table](docs/COMPATIBILITY.md#tuner-absolute-volume-and-channel-evidence), as do the [power-key wake and screen detection](docs/COMPATIBILITY.md#power-key-wake-and-screen-detection-evidence) added in `1.3.0`. Wider model and firmware reports are welcome through the repository's compatibility issue form.
 
 ## License
 

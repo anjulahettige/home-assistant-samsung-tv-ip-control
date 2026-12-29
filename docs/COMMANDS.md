@@ -156,7 +156,7 @@ You can add up to 20 applications. Each name must be unique and contain at most 
 2. Open the application's page. Its address ends in `?appId=` followed by the numeric ID. For Nebula, that is `?appId=3202303030290`.
 3. To check the ID against your TV, turn it on and open `http://<TV address>:8001/api/v2/applications/<application ID>` in a browser on the same network. The TV may ask whether to allow the device. It answers with the application's name when it is installed, and with code `404` otherwise.
 
-Use the numeric ID. An application can also answer to a package-style ID such as `SrAoJxGQUf.ARD`. On a tested 2025 S95F, that form launched applications but always reported `visible: false`, so they were never detected.
+Use the numeric ID. An application can also answer to a package-style ID such as `SrAoJxGQUf.ARD`. In [the contributor’s tests on a 2025 S95F](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/62), package-style IDs launched applications but always reported `visible: false`, so they were never detected.
 
 ## Detected applications
 

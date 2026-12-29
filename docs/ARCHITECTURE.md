@@ -69,6 +69,8 @@ Every response must use JSON-RPC `2.0` and match the request ID. Response bodies
 
 The media player exposes power, volume steps, absolute volume, explicit mute, tuner and HDMI source selection, play, pause, stop, tuning by channel number, allowlisted app launching, and polled TV state. App launch uses the native `play_media` action with media type `app`; a built-in application goes through `directAccessControl` and one added under **Configure** through the port `8001` application service, and tuning uses media type `channel`.
 
+With text input paired, `play_media` accepts `send_text` for a complete field value and `send_key` with `KEY_ENTER` to finish input without replacing the text. Both use the remote's paired text client on port `8002`. Home Assistant may retain the text in service events and traces.
+
 Tuning reads the tuner's current channel first, because `directChannelControl` rejects a channel number sent without its analog or digital and air or cable selection. The request reuses both values and the number type the TV reported. When no channel is readable, the client selects the tuner once and reads again before failing.
 
 ### Remote
