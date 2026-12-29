@@ -148,6 +148,8 @@ data:
 
 The integration wakes the TV when needed and sends `POST /api/v2/applications/<application ID>` to the TV's local application service on port `8001`. Only listed applications are sent. An entry with the same name as a built-in media ID, such as `netflix`, takes precedence over it. The remote entity's `app_*` commands are unchanged.
 
+You can add up to 20 applications. Each name must be unique and contain at most 50 printable characters. `Home` is reserved for Samsung Home. A name cannot match another application's ID, even if the capitalization differs. Each ID must be unique and contain at most 100 characters.
+
 ### Find an application ID
 
 1. Open Samsung's [TV application list](https://www.samsung.com/us/tvs/smart-tv/samsung-tv-apps/). For an application that is not listed there, try the same page for your country by replacing `/us/` in the address.

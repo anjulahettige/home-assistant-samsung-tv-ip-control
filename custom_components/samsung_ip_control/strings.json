@@ -79,7 +79,7 @@
       "text_cannot_connect": "Could not reach the TV's local text-input service. Confirm the TV is on and port 8002 is reachable.",
       "text_certificate_mismatch": "The TV's text-input certificate changed. Verify the physical TV and network before pairing again.",
       "text_pairing_failed": "Text-input pairing failed. Retry and accept the separate local remote prompt on the TV.",
-      "invalid_apps": "Give each application a unique name and a unique application ID made of letters, digits, dots, hyphens, and underscores."
+      "invalid_apps": "Add up to 20 applications. Use unique names (up to 50 printable characters) and unique IDs (up to 100 letters, digits, dots, hyphens, or underscores). A name cannot be Home or match another application's ID."
     }
   },
   "exceptions": {

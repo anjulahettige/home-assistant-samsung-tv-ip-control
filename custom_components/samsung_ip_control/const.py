@@ -125,6 +125,7 @@ APP_STATE_IDS = {
 # A Tizen application ID is a number or a package and application name. The
 # pattern keeps it a single URL path segment.
 APP_ID_PATTERN = r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*"
+MAX_APP_ID_LENGTH = 100
 MAX_APP_NAME_LENGTH = 50
 MAX_CUSTOM_APPS = 20
 

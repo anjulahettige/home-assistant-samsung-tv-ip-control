@@ -1955,8 +1955,10 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         form = {CONF_TEXT_INPUT_ENABLED: False, CONF_TEXT_INPUT_PORT: 8002}
         stored = [{CONF_NAME: "Nebula", CONF_APP_ID: self.NEBULA_ID}]
         entered = [{CONF_NAME: " Nebula ", CONF_APP_ID: f" {self.NEBULA_ID} "}]
+        longest = [{CONF_NAME: "Netflix", CONF_APP_ID: "1" * 100}]
         for current, submitted, expected in (
             ({}, {CONF_APPS: entered}, stored),
+            ({}, {CONF_APPS: longest}, longest),
             (
                 {},
                 {CONF_APPS: [{CONF_NAME: "ARD", CONF_APP_ID: "SrAoJxGQUf.ARD"}]},
@@ -1973,12 +1975,19 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_options_reject_unusable_applications(self) -> None:
         form = {CONF_TEXT_INPUT_ENABLED: False, CONF_TEXT_INPUT_PORT: 8002}
         nebula = {CONF_NAME: "Nebula", CONF_APP_ID: self.NEBULA_ID}
+        by_id = {CONF_NAME: "Other", CONF_APP_ID: "NeBuLa"}
         for apps in (
             [{CONF_NAME: "", CONF_APP_ID: "123"}],
             [{CONF_NAME: "Nebula", CONF_APP_ID: ""}],
             [{CONF_NAME: "Nebula", CONF_APP_ID: "../../ms/art"}],
             [{CONF_NAME: "Nebula", CONF_APP_ID: ".."}],
             [{CONF_NAME: "Nebula", CONF_APP_ID: "123?x=1"}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: "1" * 101}],
+            [{CONF_NAME: " Home ", CONF_APP_ID: "123"}],
+            [{CONF_NAME: "hOmE", CONF_APP_ID: "123"}],
+            [nebula, {CONF_NAME: self.NEBULA_ID, CONF_APP_ID: "123"}],
+            [nebula, by_id],
+            [by_id, nebula],
             [nebula, {**nebula, CONF_NAME: "Other"}],
             [nebula, {CONF_NAME: "nebula", CONF_APP_ID: "123"}],
             [{CONF_NAME: f"App {i}", CONF_APP_ID: str(i)} for i in range(21)],

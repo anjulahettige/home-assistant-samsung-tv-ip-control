@@ -25,7 +25,7 @@ Security controls include:
 - Diagnostics redaction.
 - Independent certificate pinning and credentials for optional text input.
 - A 200-printable-character text limit with control-character rejection.
-- Screen detection that sends no credential, asks only about six fixed application IDs, and takes its application names from the integration.
+- Screen detection limited to six built-in IDs and up to 20 user-configured IDs, using local names and no access token.
 - A first-party remote card with a fixed command surface, no persistent browser storage, and transient text-field clearing.
 - No separately installed Python runtime dependencies.
 
@@ -61,7 +61,7 @@ Screen detection is off until **Detect the screen shown on the TV** is enabled t
 Samsung serves that second endpoint over plain HTTP without a token, so it has no certificate to pin. The integration limits what the endpoint can do:
 
 - No access token, cookie, or other credential is sent, and redirects are not followed.
-- Requests go only to the configured TV address, for the six built-in application IDs and those added under **Additional applications**. An added ID is limited to letters, digits, dots, hyphens, and underscores, so it cannot reach another path.
+- Requests go only to the configured TV address, for the six built-in application IDs and those added under **Additional applications**. An added ID is limited to 100 characters and can contain only letters, digits, dots, hyphens, and underscores in a single path segment.
 - Only the boolean `visible` field is read. Application names come from the integration's own table or the configured entry, never from the response.
 - Each response is limited to 16 KiB and three seconds.
 

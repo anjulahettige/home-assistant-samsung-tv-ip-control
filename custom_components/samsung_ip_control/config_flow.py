@@ -40,8 +40,10 @@ from .const import (
     DEFAULT_NAME,
     DEFAULT_PORT,
     DOMAIN,
+    MAX_APP_ID_LENGTH,
     MAX_APP_NAME_LENGTH,
     MAX_CUSTOM_APPS,
+    SURFACE_HOME,
 )
 from .text_client import (
     DEFAULT_TEXT_INPUT_PORT,
@@ -463,21 +465,31 @@ def _normalize_apps(apps: list[dict[str, Any]]) -> list[dict[str, str]] | None:
     if len(apps) > MAX_CUSTOM_APPS:
         return None
     normalized: list[dict[str, str]] = []
+    names: set[str] = set()
+    ids: set[str] = set()
+    folded_ids: set[str] = set()
     for app in apps:
         name = str(app.get(CONF_NAME, "")).strip()
         app_id = str(app.get(CONF_APP_ID, "")).strip()
+        folded_name = name.casefold()
         if (
             not name
             or len(name) > MAX_APP_NAME_LENGTH
             or not name.isprintable()
+            or folded_name == SURFACE_HOME.casefold()
+            or len(app_id) > MAX_APP_ID_LENGTH
             or not re.fullmatch(APP_ID_PATTERN, app_id)
         ):
             return None
+        # Launch matches IDs exactly but names without regard to case.
+        if folded_name in names or app_id in ids:
+            return None
+        if folded_name in folded_ids or app_id.casefold() in names:
+            return None
+        names.add(folded_name)
+        ids.add(app_id)
+        folded_ids.add(app_id.casefold())
         normalized.append({CONF_NAME: name, CONF_APP_ID: app_id})
-    if len({app[CONF_APP_ID] for app in normalized}) != len(apps) or len(
-        {app[CONF_NAME].casefold() for app in normalized}
-    ) != len(apps):
-        return None
     return normalized
 
 
