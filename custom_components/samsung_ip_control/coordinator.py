@@ -25,7 +25,6 @@ from .client import (
 )
 from .const import (
     APP_ALIASES,
-    APP_STATE_IDS,
     APP_SURFACES,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -155,7 +154,11 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "source": source,
             "surface": self._surface,
             "app_id": app_id,
-            "app_name": APP_STATE_IDS.get(app_id) if app_id else None,
+            "app_name": (
+                self.app_client.app_names.get(app_id)
+                if self.app_client is not None and app_id
+                else None
+            ),
             "channel": channel_from_api(channel.get("channelNum")),
             "channel_type": channel_type if isinstance(channel_type, str) else None,
             "picture_mode": states.get("pictureMode"),
@@ -200,8 +203,8 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             and monotonic() - self._surface_commanded_at < LAUNCH_GRACE_SECONDS
         )
         detected: str | None = None
-        if app_id is not None:
-            detected = APP_STATE_IDS[app_id]
+        if app_id is not None and self.app_client is not None:
+            detected = self.app_client.app_names[app_id]
         elif picture_mode == HOME_PICTURE_MODE and not launching:
             detected = SURFACE_HOME
 

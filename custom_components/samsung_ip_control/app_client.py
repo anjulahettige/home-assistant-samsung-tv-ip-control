@@ -29,7 +29,8 @@ class SamsungAppStateClient:
     """Read which allowlisted application the TV reports as visible.
 
     The endpoint is plain HTTP and takes no credential, so nothing secret is
-    sent and the answer is treated as a display hint only.
+    sent and the answer is treated as a display hint only. Applications the
+    user configured join the built-in ones.
     """
 
     def __init__(
@@ -38,17 +39,23 @@ class SamsungAppStateClient:
         host: str,
         *,
         port: int = DEFAULT_APP_STATE_PORT,
+        custom_apps: dict[str, str] | None = None,
     ) -> None:
         self._hass = hass
         self._host = host
         self._port = port
+        self.custom_apps = custom_apps or {}
+        # A configured name replaces the built-in one for the same ID.
+        self.app_names = {**APP_STATE_IDS, **self.custom_apps}
         self._last_visible: str | None = None
         self._missing_since: dict[str, float] = {}
 
     async def async_get_visible_app(self) -> str | None:
         """Return the ID of the visible allowlisted application, if any."""
         # The application seen last is the likeliest answer, so it goes first.
-        app_ids = sorted(APP_STATE_IDS, key=lambda app_id: app_id != self._last_visible)
+        app_ids = sorted(
+            self.app_names, key=lambda app_id: app_id != self._last_visible
+        )
         self._last_visible = None
         for app_id in app_ids:
             if self._is_known_missing(app_id):

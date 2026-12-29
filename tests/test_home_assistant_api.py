@@ -1483,9 +1483,10 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 async_get_device_information=AsyncMock(return_value={}),
             ),
             app_client=types.SimpleNamespace(
+                app_names={**APP_STATE_IDS, "3202303030290": "Nebula"},
                 async_get_visible_app=AsyncMock(side_effect=app)
                 if isinstance(app, Exception)
-                else AsyncMock(return_value=app)
+                else AsyncMock(return_value=app),
             ),
             _wake_deadline=None,
             device_information={"model": "known"},
@@ -1799,6 +1800,45 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result[CONF_POWER_ON_RESUME])
         self.assertTrue(result[CONF_SCREEN_DETECTION])
         self.assertEqual(result[CONF_TEXT_INPUT_TOKEN], "separate-text-token")
+
+    NEBULA_ID = "3202303030290"
+
+    def _custom_app_client(self, answers: dict[str, object]):
+        session = FakeAppSession(answers)
+        client = SamsungAppStateClient(
+            types.SimpleNamespace(),
+            "192.0.2.1",
+            custom_apps={self.NEBULA_ID: "Nebula"},
+        )
+        patcher = patch.object(
+            app_client_module, "async_get_clientsession", return_value=session
+        )
+        return client, session, patcher
+
+    async def test_a_configured_application_is_detected_with_the_built_in_ones(
+        self,
+    ) -> None:
+        client, session, patcher = self._custom_app_client(
+            {self.NEBULA_ID: {"visible": True}}
+        )
+        with patcher:
+            self.assertEqual(await client.async_get_visible_app(), self.NEBULA_ID)
+        self.assertEqual(len(client.app_names), len(APP_STATE_IDS) + 1)
+
+        states = {"inputSource": "HDMI1", "pictureMode": "Movie"}
+        stub = self._detecting_stub(states, self.NEBULA_ID)
+        data = await SamsungIPControlCoordinator._async_update_data(stub)
+        self.assertEqual(data["surface"], "Nebula")
+        self.assertEqual(data["app_name"], "Nebula")
+
+    async def test_a_configured_name_replaces_the_built_in_one(self) -> None:
+        client = SamsungAppStateClient(
+            types.SimpleNamespace(),
+            "192.0.2.1",
+            custom_apps={self.NETFLIX_ID: "Movies"},
+        )
+        self.assertEqual(client.app_names[self.NETFLIX_ID], "Movies")
+        self.assertEqual(len(client.app_names), len(APP_STATE_IDS))
 
     async def test_read_state_returns_raw_answers_and_rejection_codes(self) -> None:
         client = types.SimpleNamespace(
