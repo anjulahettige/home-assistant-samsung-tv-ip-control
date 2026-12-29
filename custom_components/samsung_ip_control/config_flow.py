@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 from typing import Any, override
 
 import voluptuous as vol
@@ -12,6 +13,7 @@ from homeassistant.config_entries import ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import selector
 
 from .client import (
     SamsungIPControlAuthError,
@@ -22,6 +24,9 @@ from .client import (
     normalize_mac,
 )
 from .const import (
+    APP_ID_PATTERN,
+    CONF_APP_ID,
+    CONF_APPS,
     CONF_CERTIFICATE_FINGERPRINT,
     CONF_ENTITY_IDENTITY,
     CONF_POWER_ON_RESUME,
@@ -35,6 +40,10 @@ from .const import (
     DEFAULT_NAME,
     DEFAULT_PORT,
     DOMAIN,
+    MAX_APP_ID_LENGTH,
+    MAX_APP_NAME_LENGTH,
+    MAX_CUSTOM_APPS,
+    SURFACE_HOME,
 )
 from .text_client import (
     DEFAULT_TEXT_INPUT_PORT,
@@ -437,11 +446,58 @@ class SamsungIPControlConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         }
 
 
+APPS_SELECTOR = selector.ObjectSelector(
+    selector.ObjectSelectorConfig(
+        fields={
+            CONF_NAME: {"required": True, "selector": {"text": {}}},
+            CONF_APP_ID: {"required": True, "selector": {"text": {}}},
+        },
+        multiple=True,
+        label_field=CONF_NAME,
+        description_field=CONF_APP_ID,
+        translation_key="apps",
+    )
+)
+
+
+def _normalize_apps(apps: list[dict[str, Any]]) -> list[dict[str, str]] | None:
+    """Return cleaned applications, or None when an entry is unusable."""
+    if len(apps) > MAX_CUSTOM_APPS:
+        return None
+    normalized: list[dict[str, str]] = []
+    names: set[str] = set()
+    ids: set[str] = set()
+    folded_ids: set[str] = set()
+    for app in apps:
+        name = str(app.get(CONF_NAME, "")).strip()
+        app_id = str(app.get(CONF_APP_ID, "")).strip()
+        folded_name = name.casefold()
+        if (
+            not name
+            or len(name) > MAX_APP_NAME_LENGTH
+            or not name.isprintable()
+            or folded_name == SURFACE_HOME.casefold()
+            or len(app_id) > MAX_APP_ID_LENGTH
+            or not re.fullmatch(APP_ID_PATTERN, app_id)
+        ):
+            return None
+        # Launch matches IDs exactly but names without regard to case.
+        if folded_name in names or app_id in ids:
+            return None
+        if folded_name in folded_ids or app_id.casefold() in names:
+            return None
+        names.add(folded_name)
+        ids.add(app_id)
+        folded_ids.add(app_id.casefold())
+        normalized.append({CONF_NAME: name, CONF_APP_ID: app_id})
+    return normalized
+
+
 class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
     """Configure optional local features."""
 
     _pending_text_port: int | None = None
-    _pending_features: dict[str, bool] | None = None
+    _pending_features: dict[str, Any] | None = None
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -458,7 +514,15 @@ class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
             and current.get(CONF_TEXT_INPUT_CERTIFICATE_FINGERPRINT)
         )
 
+        errors: dict[str, str] = {}
         if user_input is not None:
+            apps = _normalize_apps(
+                user_input.get(CONF_APPS, current.get(CONF_APPS, []))
+            )
+            if apps is None:
+                errors[CONF_APPS] = "invalid_apps"
+
+        if user_input is not None and not errors:
             enabled = user_input[CONF_TEXT_INPUT_ENABLED]
             port = user_input[CONF_TEXT_INPUT_PORT]
             pair_again = user_input.get("pair_text_input_again", False)
@@ -466,6 +530,7 @@ class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
                 key: user_input.get(key, current.get(key, False))
                 for key in (CONF_POWER_ON_RESUME, CONF_SCREEN_DETECTION)
             }
+            self._pending_features[CONF_APPS] = apps
             if not enabled:
                 data = {
                     key: value
@@ -524,9 +589,15 @@ class SamsungIPControlOptionsFlow(OptionsFlowWithReload):
             schema_fields[vol.Required(key, default=current.get(key, False))] = (
                 cv.boolean
             )
+        schema_fields[vol.Optional(CONF_APPS, default=current.get(CONF_APPS, []))] = (
+            APPS_SELECTOR
+        )
+        data_schema = vol.Schema(schema_fields)
+        if errors:
+            # Keep what was entered, so one bad entry does not discard the rest.
+            data_schema = self.add_suggested_values_to_schema(data_schema, user_input)
         return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(schema_fields),
+            step_id="init", data_schema=data_schema, errors=errors
         )
 
     async def async_step_text_pair(

@@ -131,7 +131,32 @@ Set an exact volume with `media_player.volume_set`. Home Assistant's 0.0 to 1.0 
 
 App launch uses `directAccessControl` with Samsung's `applicationName` parameter. The two Vudu values are retained because Samsung publishes both case variants. `Prime Video`, `Amazon Prime`, and `Amazon Prime Video` are accepted aliases for the `amazon` media ID.
 
-Samsung's 2023 sheet also names a newer First Screen App Control by application name for 2021-forward TVs, but the public sheet does not provide its JSON-RPC method or parameter contract. This integration does not send a guessed method or accept arbitrary application names. A future implementation needs an official contract or a sanitized, repeatable hardware trace before it can safely expand beyond the published direct-access list.
+Samsung's 2023 sheet also names a newer First Screen App Control by application name for 2021-forward TVs, but the public sheet does not provide its JSON-RPC method or parameter contract. This integration does not send a guessed method or accept arbitrary application names over IP Control. A future implementation needs an official contract or a sanitized, repeatable hardware trace before it can safely expand beyond the published direct-access list.
+
+## Additional applications
+
+An application missing from the direct-access list can be added under **Configure > Additional applications** with a name of your choice and its Tizen application ID. Launch it by that name or ID:
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.samsung_tv
+data:
+  media_content_type: app
+  media_content_id: Nebula
+```
+
+The integration wakes the TV when needed and sends `POST /api/v2/applications/<application ID>` to the TV's local application service on port `8001`. Only listed applications are sent. An entry with the same name as a built-in media ID, such as `netflix`, takes precedence over it. The remote entity's `app_*` commands are unchanged.
+
+You can add up to 20 applications. Each name must be unique and contain at most 50 printable characters. `Home` is reserved for Samsung Home. A name cannot match another application's ID, even if the capitalization differs. Each ID must be unique and contain at most 100 characters.
+
+### Find an application ID
+
+1. Open Samsung's [TV application list](https://www.samsung.com/us/tvs/smart-tv/samsung-tv-apps/). For an application that is not listed there, try the same page for your country by replacing `/us/` in the address.
+2. Open the application's page. Its address ends in `?appId=` followed by the numeric ID. For Nebula, that is `?appId=3202303030290`.
+3. To check the ID against your TV, turn it on and open `http://<TV address>:8001/api/v2/applications/<application ID>` in a browser on the same network. The TV may ask whether to allow the device. It answers with the application's name when it is installed, and with code `404` otherwise.
+
+Use the numeric ID. An application can also answer to a package-style ID such as `SrAoJxGQUf.ARD`. On a tested 2025 S95F, that form launched applications but always reported `visible: false`, so they were never detected.
 
 ## Detected applications
 
@@ -146,7 +171,7 @@ With **Detect the screen shown on the TV** enabled under **Configure**, the medi
 | Disney+ | `3201901017640` |
 | Spotify | `3201606009684` |
 
-The list is fixed in the integration. Another application leaves both attributes empty, and `surface` falls back to the input. Detection is separate from launching: Apple TV, Disney+, and Spotify are detected and have no launch command, because Samsung's published direct-access list does not include them.
+Applications added under **Additional applications** are detected as well, and a name given there replaces the built-in one for the same ID. Any other application leaves both attributes empty, and `surface` falls back to the input. Detection is separate from launching: Apple TV, Disney+, and Spotify are detected and have no built-in launch command, because Samsung's published direct-access list does not include them. Add them as additional applications to launch them.
 
 ## Read-only state action
 

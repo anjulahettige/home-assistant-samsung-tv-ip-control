@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_validation as cv
@@ -14,6 +14,8 @@ from homeassistant.helpers.typing import ConfigType
 from .app_client import SamsungAppStateClient
 from .client import SamsungIPControlClient
 from .const import (
+    CONF_APP_ID,
+    CONF_APPS,
     CONF_CERTIFICATE_FINGERPRINT,
     CONF_POWER_ON_RESUME,
     CONF_SCREEN_DETECTION,
@@ -39,6 +41,7 @@ class SamsungIPControlRuntimeData:
     """Runtime objects shared by integration platforms."""
 
     client: SamsungIPControlClient
+    app_client: SamsungAppStateClient
     coordinator: SamsungIPControlCoordinator
     text_client: SamsungTextInputClient | None
 
@@ -72,10 +75,19 @@ async def async_setup_entry(
         certificate_fingerprint=entry.data[CONF_CERTIFICATE_FINGERPRINT],
         power_on_resume=entry.options.get(CONF_POWER_ON_RESUME, False),
     )
-    app_client = None
-    if entry.options.get(CONF_SCREEN_DETECTION):
-        app_client = SamsungAppStateClient(hass, entry.data[CONF_HOST])
-    coordinator = SamsungIPControlCoordinator(hass, client, app_client)
+    app_client = SamsungAppStateClient(
+        hass,
+        entry.data[CONF_HOST],
+        custom_apps={
+            app[CONF_APP_ID]: app[CONF_NAME] for app in entry.options.get(CONF_APPS, [])
+        },
+    )
+    # Without screen detection the client only launches configured applications.
+    coordinator = SamsungIPControlCoordinator(
+        hass,
+        client,
+        app_client if entry.options.get(CONF_SCREEN_DETECTION) else None,
+    )
     await coordinator.async_config_entry_first_refresh()
 
     text_client = None
@@ -99,6 +111,7 @@ async def async_setup_entry(
 
     entry.runtime_data = SamsungIPControlRuntimeData(
         client=client,
+        app_client=app_client,
         coordinator=coordinator,
         text_client=text_client,
     )

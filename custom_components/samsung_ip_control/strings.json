@@ -60,12 +60,14 @@
           "text_input_port": "Text-input WebSocket port",
           "pair_text_input_again": "Pair text input again",
           "power_on_resume": "Turn on with the power key",
-          "screen_detection": "Detect the screen shown on the TV"
+          "screen_detection": "Detect the screen shown on the TV",
+          "apps": "Additional applications"
         },
         "data_description": {
           "pair_text_input_again": "Request a new local WebSocket token and trust the TV's current text-input certificate.",
           "power_on_resume": "Wakes the TV the way its own remote does, so models that resume the last input or application do so. Turning on takes about a second longer, and the discrete power-on command remains the fallback.",
-          "screen_detection": "Reads the Home screen and six common applications from the TV, including changes made with its own remote. Application status comes from the TV's unauthenticated local HTTP service on port 8001."
+          "screen_detection": "Reads the Home screen and six common applications, plus those added below, from the TV, including changes made with its own remote. Application status comes from the TV's unauthenticated local HTTP service on port 8001.",
+          "apps": "Applications to launch by name with the play media action, and to recognize when screen detection is enabled. Each needs its Tizen application ID. Use the numeric one, because a package-style ID may launch but not be recognized. Requests use the TV's unauthenticated local HTTP service on port 8001."
         }
       },
       "text_pair": {
@@ -76,7 +78,8 @@
     "error": {
       "text_cannot_connect": "Could not reach the TV's local text-input service. Confirm the TV is on and port 8002 is reachable.",
       "text_certificate_mismatch": "The TV's text-input certificate changed. Verify the physical TV and network before pairing again.",
-      "text_pairing_failed": "Text-input pairing failed. Retry and accept the separate local remote prompt on the TV."
+      "text_pairing_failed": "Text-input pairing failed. Retry and accept the separate local remote prompt on the TV.",
+      "invalid_apps": "Add up to 20 applications. Use unique names (up to 50 printable characters) and unique IDs (up to 100 letters, digits, dots, hyphens, or underscores). A name cannot be Home or match another application's ID."
     }
   },
   "exceptions": {
@@ -103,6 +106,12 @@
     },
     "invalid_text": {
       "message": "Enter printable text of at most {maximum} characters."
+    },
+    "app_not_installed": {
+      "message": "{app} is not installed on the TV, or its application ID is wrong for this model."
+    },
+    "app_launch_failed": {
+      "message": "The TV did not launch {app}. Confirm it is reachable and that Home Assistant is allowed in its Device Connection Manager."
     }
   },
   "services": {
@@ -127,6 +136,18 @@
         "method": {
           "name": "Method",
           "description": "The read-only method to send."
+        }
+      }
+    }
+  },
+  "selector": {
+    "apps": {
+      "fields": {
+        "name": {
+          "name": "Name"
+        },
+        "app_id": {
+          "name": "Application ID"
         }
       }
     }

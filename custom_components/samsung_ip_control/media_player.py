@@ -16,6 +16,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SamsungIPControlConfigEntry, SamsungIPControlRuntimeData
+from .app_client import SamsungAppLaunchError, SamsungAppNotInstalledError
 from .client import SamsungIPControlError
 from .const import (
     APP_TO_API,
@@ -72,6 +73,7 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
         super().__init__(entry, runtime.coordinator, "media_player")
         self._client = runtime.client
         self._text_client = runtime.text_client
+        self._app_client = runtime.app_client
 
     @property
     def state(self) -> MediaPlayerState:
@@ -109,7 +111,10 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
             "picture_mode": self.coordinator.data["picture_mode"],
             "sound_mode": self.coordinator.data["sound_mode"],
             "speaker": self.coordinator.data["speaker"],
-            "supported_apps": list(APP_TO_API),
+            "supported_apps": [
+                *APP_TO_API,
+                *self._app_client.custom_apps.values(),
+            ],
             "control_path": "Local Samsung IP Control HTTPS 1516",
         }
 
@@ -199,5 +204,28 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
             return
         if media_type not in (MediaType.APP, MediaType.APPS):
             raise ValueError(f"Unsupported media type: {media_type}")
+        if (app_id := self._app_client.find_custom_app(media_id)) is not None:
+            await self._async_launch_custom_app(app_id)
+            return
         await self._client.async_launch_app(media_id)
         self.coordinator.async_apply_command_effect(f"app_{media_id}")
+
+    async def _async_launch_custom_app(self, app_id: str) -> None:
+        """Launch a configured application through the application endpoint."""
+        name = self._app_client.custom_apps[app_id]
+        await self._client.async_ensure_powered_on()
+        try:
+            await self._app_client.async_launch(app_id)
+        except SamsungAppNotInstalledError:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="app_not_installed",
+                translation_placeholders={"app": name},
+            ) from None
+        except SamsungAppLaunchError:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="app_launch_failed",
+                translation_placeholders={"app": name},
+            ) from None
+        self.coordinator.async_apply_local_state(surface=name, **NO_APP)

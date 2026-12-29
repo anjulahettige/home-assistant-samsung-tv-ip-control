@@ -99,8 +99,8 @@ By default, an application opened with the TV's own remote is invisible to the i
 
 ## Screen detection is enabled but no application is reported
 
-- Confirm the application is one of the six in the [detected applications list](COMMANDS.md#detected-applications). Another application leaves `app_name` empty.
-- Application IDs can differ by model year and region. The tested TV answered `404` for the listed Disney+ ID. Include the model and the application in a compatibility report when a listed application is installed and never detected.
+- Confirm the application is one of the six in the [detected applications list](COMMANDS.md#detected-applications) or was added under [additional applications](COMMANDS.md#additional-applications). Any other application leaves `app_name` empty.
+- Application IDs can differ by model year and region. The tested TV answered `404` for the listed Disney+ ID. Add the ID your TV uses under **Additional applications**, and include the model and the application in a compatibility report when a listed application is installed and never detected.
 - Check the Home Assistant log for a warning that application detection is paused. It is written once when TCP port `8001` on the TV stops answering Home Assistant. A reported set answered `401` until Home Assistant was allowed under the TV's **Device Connection Manager**, and answered only clients on the TV's own subnet.
 - Allow up to one ten-second poll for a change made with the TV's own remote.
 - `Home` is read from the picture mode `Gen_327705`. A model that reports another value on Home still shows `Home` after the `home` command, and does not detect a Home opened with the TV's own remote.

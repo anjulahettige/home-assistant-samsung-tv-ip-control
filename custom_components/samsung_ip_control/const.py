@@ -14,6 +14,8 @@ CONF_TEXT_INPUT_TOKEN = "text_input_token"
 CONF_TEXT_INPUT_CERTIFICATE_FINGERPRINT = "text_input_certificate_fingerprint"
 CONF_POWER_ON_RESUME = "power_on_resume"
 CONF_SCREEN_DETECTION = "screen_detection"
+CONF_APPS = "apps"
+CONF_APP_ID = "app_id"
 DEFAULT_NAME = "Samsung TV"
 DEFAULT_PORT = 1516
 DEFAULT_SCAN_INTERVAL = 10
@@ -119,6 +121,13 @@ APP_STATE_IDS = {
     "3201901017640": "Disney+",
     "3201606009684": "Spotify",
 }
+
+# A Tizen application ID is a number or a package and application name. The
+# pattern keeps it a single URL path segment.
+APP_ID_PATTERN = r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*"
+MAX_APP_ID_LENGTH = 100
+MAX_APP_NAME_LENGTH = 50
+MAX_CUSTOM_APPS = 20
 
 # Samsung's volume scale is 0-100 and its step buttons move exactly one unit.
 VOLUME_STEP = 0.01

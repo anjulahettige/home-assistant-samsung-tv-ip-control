@@ -67,7 +67,7 @@ Every response must use JSON-RPC `2.0` and match the request ID. Response bodies
 
 ### Media player
 
-The media player exposes power, volume steps, absolute volume, explicit mute, tuner and HDMI source selection, play, pause, stop, tuning by channel number, allowlisted app launching, and polled TV state. App launch uses the native `play_media` action with media type `app`, and tuning uses media type `channel`.
+The media player exposes power, volume steps, absolute volume, explicit mute, tuner and HDMI source selection, play, pause, stop, tuning by channel number, allowlisted app launching, and polled TV state. App launch uses the native `play_media` action with media type `app`; a built-in application goes through `directAccessControl` and one added under **Configure** through the port `8001` application service, and tuning uses media type `channel`.
 
 Tuning reads the tuner's current channel first, because `directChannelControl` rejects a channel number sent without its analog or digital and air or cable selection. The request reuses both values and the number type the TV reported. When no channel is readable, the client selects the tuner once and reads again before failing.
 
@@ -141,7 +141,7 @@ When no surface is tracked, consumers fall back to the polled input. `surface` i
 
 Screen detection is an option, off by default. When it is enabled, each poll of a powered-on TV adds two readings that replace the commanded surface with what the TV reports:
 
-- **Applications.** `SamsungAppStateClient` asks the TV's application status service on port `8001` whether each of six fixed applications is visible. The application seen last is asked first, so a poll costs one short request while a recognized application is visible and one request per installed application otherwise. An application the TV answers `404` for is asked again after ten minutes. These requests are plain HTTP and do not take the JSON-RPC lock.
+- **Applications.** `SamsungAppStateClient` asks the TV's application status service on port `8001` whether each of six built-in applications, and each one added under **Configure**, is visible. The application seen last is asked first, so a poll costs one short request while a recognized application is visible and one request per installed application otherwise. An application the TV answers `404` for is asked again after ten minutes. These requests are plain HTTP and do not take the JSON-RPC lock.
 - **Samsung Home.** `getTVStates` reports picture mode `Gen_327705` while Home is displayed, whatever mode the viewer chose for inputs and applications. The value is already part of the poll.
 
 A visible application wins over the Home picture mode. The detected value becomes the surface and fills `app_id` and `app_name` on the media player.

@@ -16,7 +16,7 @@ try:
         MediaPlayerEntityFeature,
         MediaType,
     )
-    from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PORT
+    from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, CONF_PORT
     from homeassistant.core import SupportsResponse
     from homeassistant.exceptions import (
         ConfigEntryAuthFailed,
@@ -41,6 +41,8 @@ from custom_components.samsung_ip_control.app_client import (
 )
 from custom_components.samsung_ip_control.app_client import (
     MISSING_RECHECK_SECONDS,
+    SamsungAppLaunchError,
+    SamsungAppNotInstalledError,
     SamsungAppStateClient,
     SamsungAppStateError,
 )
@@ -58,6 +60,8 @@ from custom_components.samsung_ip_control.config_flow import (
 )
 from custom_components.samsung_ip_control.const import (
     APP_STATE_IDS,
+    CONF_APP_ID,
+    CONF_APPS,
     CONF_CERTIFICATE_FINGERPRINT,
     CONF_ENTITY_IDENTITY,
     CONF_POWER_ON_RESUME,
@@ -148,6 +152,9 @@ class FakeAppSession:
     def __init__(self, answers: dict[str, object]) -> None:
         self.answers = answers
         self.requests: list[dict[str, object]] = []
+
+    def post(self, url: object, **kwargs: object) -> FakeAppResponse:
+        return self.get(url, method="POST", **kwargs)
 
     def get(self, url: object, **kwargs: object) -> FakeAppResponse:
         self.requests.append({"url": url, **kwargs})
@@ -743,6 +750,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 CONF_TEXT_INPUT_PORT: 8002,
                 CONF_POWER_ON_RESUME: False,
                 CONF_SCREEN_DETECTION: False,
+                CONF_APPS: [],
                 "unrelated_option": "retained",
             },
         )
@@ -878,7 +886,11 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         coordinator, _ = self._coordinator()
         coordinator.async_apply_command_effect = Mock()
         coordinator.async_request_refresh = AsyncMock()
-        player = types.SimpleNamespace(_client=client, coordinator=coordinator)
+        player = types.SimpleNamespace(
+            _client=client,
+            _app_client=SamsungAppStateClient(types.SimpleNamespace(), "192.0.2.1"),
+            coordinator=coordinator,
+        )
         await SamsungIPControlMediaPlayer.async_media_play(player)
         await SamsungIPControlMediaPlayer.async_media_pause(player)
         await SamsungIPControlMediaPlayer.async_media_stop(player)
@@ -1383,8 +1395,13 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 "speaker": None,
             }
         )
-        player = types.SimpleNamespace(coordinator=coordinator)
+        player = types.SimpleNamespace(
+            _app_client=types.SimpleNamespace(custom_apps={self.NEBULA_ID: "Nebula"}),
+            coordinator=coordinator,
+        )
         attributes = SamsungIPControlMediaPlayer.extra_state_attributes.fget(player)
+        self.assertIn("netflix", attributes["supported_apps"])
+        self.assertIn("Nebula", attributes["supported_apps"])
         self.assertEqual(attributes["channel"], "7")
         self.assertEqual(attributes["channel_type"], "dtv")
 
@@ -1561,9 +1578,10 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 async_get_device_information=AsyncMock(return_value={}),
             ),
             app_client=types.SimpleNamespace(
+                app_names={**APP_STATE_IDS, "3202303030290": "Nebula"},
                 async_get_visible_app=AsyncMock(side_effect=app)
                 if isinstance(app, Exception)
-                else AsyncMock(return_value=app)
+                else AsyncMock(return_value=app),
             ),
             _wake_deadline=None,
             device_information={"model": "known"},
@@ -1783,6 +1801,8 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 _, client, app_client = build.call_args.args
                 self.assertEqual(client.power_on_resume, resume)
                 self.assertEqual(app_client is not None, detection)
+                # Launching a configured application needs no screen detection.
+                self.assertIsNotNone(entry.runtime_data.app_client)
 
     async def test_options_keep_the_optional_features_through_every_branch(
         self,
@@ -1877,6 +1897,184 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result[CONF_POWER_ON_RESUME])
         self.assertTrue(result[CONF_SCREEN_DETECTION])
         self.assertEqual(result[CONF_TEXT_INPUT_TOKEN], "separate-text-token")
+
+    NEBULA_ID = "3202303030290"
+
+    def _custom_app_client(self, answers: dict[str, object]):
+        session = FakeAppSession(answers)
+        client = SamsungAppStateClient(
+            types.SimpleNamespace(),
+            "192.0.2.1",
+            custom_apps={self.NEBULA_ID: "Nebula"},
+        )
+        patcher = patch.object(
+            app_client_module, "async_get_clientsession", return_value=session
+        )
+        return client, session, patcher
+
+    async def test_a_configured_application_is_detected_with_the_built_in_ones(
+        self,
+    ) -> None:
+        client, session, patcher = self._custom_app_client(
+            {self.NEBULA_ID: {"visible": True}}
+        )
+        with patcher:
+            self.assertEqual(await client.async_get_visible_app(), self.NEBULA_ID)
+        self.assertEqual(len(client.app_names), len(APP_STATE_IDS) + 1)
+
+        states = {"inputSource": "HDMI1", "pictureMode": "Movie"}
+        stub = self._detecting_stub(states, self.NEBULA_ID)
+        data = await SamsungIPControlCoordinator._async_update_data(stub)
+        self.assertEqual(data["surface"], "Nebula")
+        self.assertEqual(data["app_name"], "Nebula")
+
+    async def test_a_configured_name_replaces_the_built_in_one(self) -> None:
+        client = SamsungAppStateClient(
+            types.SimpleNamespace(),
+            "192.0.2.1",
+            custom_apps={self.NETFLIX_ID: "Movies"},
+        )
+        self.assertEqual(client.app_names[self.NETFLIX_ID], "Movies")
+        self.assertEqual(len(client.app_names), len(APP_STATE_IDS))
+
+    async def test_a_configured_application_is_launched_without_a_token(self) -> None:
+        client, session, patcher = self._custom_app_client({self.NEBULA_ID: b"HTTP/"})
+        with patcher:
+            await client.async_launch(self.NEBULA_ID)
+        (request,) = session.requests
+        self.assertEqual(request["method"], "POST")
+        self.assertEqual(
+            str(request["url"]),
+            f"http://192.0.2.1:8001/api/v2/applications/{self.NEBULA_ID}",
+        )
+        self.assertFalse(request["allow_redirects"])
+        self.assertNotIn("headers", request)
+
+    async def test_only_configured_applications_can_be_launched(self) -> None:
+        client, session, patcher = self._custom_app_client({})
+        with patcher, self.assertRaises(ValueError):
+            await client.async_launch(self.NETFLIX_ID)
+        self.assertEqual(session.requests, [])
+
+    async def test_a_failed_application_launch_is_reported(self) -> None:
+        for answer, error in (
+            (404, SamsungAppNotInstalledError),
+            (401, SamsungAppLaunchError),
+            (500, SamsungAppLaunchError),
+            (TimeoutError(), SamsungAppLaunchError),
+        ):
+            with self.subTest(answer=str(answer)):
+                client, _, patcher = self._custom_app_client({self.NEBULA_ID: answer})
+                with patcher, self.assertRaises(error):
+                    await client.async_launch(self.NEBULA_ID)
+
+    async def test_play_media_launches_a_configured_application(self) -> None:
+        for media_id in ("Nebula", "nebula", self.NEBULA_ID):
+            with self.subTest(media_id=media_id):
+                app_client, session, patcher = self._custom_app_client(
+                    {self.NEBULA_ID: {"ok": True}}
+                )
+                client = types.SimpleNamespace(
+                    async_ensure_powered_on=AsyncMock(), async_launch_app=AsyncMock()
+                )
+                coordinator = types.SimpleNamespace(async_apply_local_state=Mock())
+                player = types.SimpleNamespace(
+                    _client=client, _app_client=app_client, coordinator=coordinator
+                )
+                player._async_launch_custom_app = lambda app_id, player=player: (
+                    SamsungIPControlMediaPlayer._async_launch_custom_app(player, app_id)
+                )
+                with patcher:
+                    await SamsungIPControlMediaPlayer.async_play_media(
+                        player, MediaType.APP, media_id
+                    )
+                client.async_ensure_powered_on.assert_awaited_once()
+                client.async_launch_app.assert_not_awaited()
+                self.assertEqual(session.requested_ids(), [self.NEBULA_ID])
+                coordinator.async_apply_local_state.assert_called_once_with(
+                    surface="Nebula", app_id=None, app_name=None
+                )
+
+    async def test_play_media_translates_launch_failures(self) -> None:
+        for answer, error in ((404, ServiceValidationError), (500, HomeAssistantError)):
+            with self.subTest(answer=answer):
+                app_client, _, patcher = self._custom_app_client(
+                    {self.NEBULA_ID: answer}
+                )
+                coordinator = types.SimpleNamespace(async_apply_local_state=Mock())
+                player = types.SimpleNamespace(
+                    _client=types.SimpleNamespace(async_ensure_powered_on=AsyncMock()),
+                    _app_client=app_client,
+                    coordinator=coordinator,
+                )
+                with patcher, self.assertRaises(error) as raised:
+                    await SamsungIPControlMediaPlayer._async_launch_custom_app(
+                        player, self.NEBULA_ID
+                    )
+                self.assertEqual(
+                    raised.exception.translation_placeholders, {"app": "Nebula"}
+                )
+                coordinator.async_apply_local_state.assert_not_called()
+
+    def _options_flow(self, options: dict[str, object]) -> SamsungIPControlOptionsFlow:
+        flow = object.__new__(SamsungIPControlOptionsFlow)
+        patcher = patch.object(
+            SamsungIPControlOptionsFlow,
+            "config_entry",
+            types.SimpleNamespace(options=options),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        flow.async_create_entry = Mock(side_effect=lambda *, title, data: data)
+        flow.async_show_form = Mock(side_effect=lambda **kwargs: kwargs)
+        return flow
+
+    async def test_options_store_clear_and_keep_applications(self) -> None:
+        form = {CONF_TEXT_INPUT_ENABLED: False, CONF_TEXT_INPUT_PORT: 8002}
+        stored = [{CONF_NAME: "Nebula", CONF_APP_ID: self.NEBULA_ID}]
+        entered = [{CONF_NAME: " Nebula ", CONF_APP_ID: f" {self.NEBULA_ID} "}]
+        longest = [{CONF_NAME: "Netflix", CONF_APP_ID: "1" * 100}]
+        for current, submitted, expected in (
+            ({}, {CONF_APPS: entered}, stored),
+            ({}, {CONF_APPS: longest}, longest),
+            (
+                {},
+                {CONF_APPS: [{CONF_NAME: "ARD", CONF_APP_ID: "SrAoJxGQUf.ARD"}]},
+                [{CONF_NAME: "ARD", CONF_APP_ID: "SrAoJxGQUf.ARD"}],
+            ),
+            ({CONF_APPS: stored}, {CONF_APPS: []}, []),
+            ({CONF_APPS: stored}, {}, stored),
+        ):
+            with self.subTest(expected=expected, submitted=submitted):
+                flow = self._options_flow(current)
+                result = await flow.async_step_init({**form, **submitted})
+                self.assertEqual(result[CONF_APPS], expected)
+
+    async def test_options_reject_unusable_applications(self) -> None:
+        form = {CONF_TEXT_INPUT_ENABLED: False, CONF_TEXT_INPUT_PORT: 8002}
+        nebula = {CONF_NAME: "Nebula", CONF_APP_ID: self.NEBULA_ID}
+        by_id = {CONF_NAME: "Other", CONF_APP_ID: "NeBuLa"}
+        for apps in (
+            [{CONF_NAME: "", CONF_APP_ID: "123"}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: ""}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: "../../ms/art"}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: ".."}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: "123?x=1"}],
+            [{CONF_NAME: "Nebula", CONF_APP_ID: "1" * 101}],
+            [{CONF_NAME: " Home ", CONF_APP_ID: "123"}],
+            [{CONF_NAME: "hOmE", CONF_APP_ID: "123"}],
+            [nebula, {CONF_NAME: self.NEBULA_ID, CONF_APP_ID: "123"}],
+            [nebula, by_id],
+            [by_id, nebula],
+            [nebula, {**nebula, CONF_NAME: "Other"}],
+            [nebula, {CONF_NAME: "nebula", CONF_APP_ID: "123"}],
+            [{CONF_NAME: f"App {i}", CONF_APP_ID: str(i)} for i in range(21)],
+        ):
+            with self.subTest(apps=apps[:2]):
+                flow = self._options_flow({})
+                result = await flow.async_step_init({**form, CONF_APPS: apps})
+                self.assertEqual(result["errors"], {CONF_APPS: "invalid_apps"})
+                flow.async_create_entry.assert_not_called()
 
     async def test_read_state_returns_raw_answers_and_rejection_codes(self) -> None:
         client = types.SimpleNamespace(
