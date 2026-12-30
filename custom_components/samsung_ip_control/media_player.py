@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import Any
 
 from homeassistant.components.media_player import (
     MediaPlayerDeviceClass,
@@ -26,6 +26,8 @@ from .const import (
     MAX_VOLUME,
     MEDIA_TYPE_SEND_KEY,
     MEDIA_TYPE_SEND_TEXT,
+    ODYSSEY_G9_MODEL,
+    SOURCE_DISPLAY_PORT,
     SOURCE_TO_API,
     SOURCE_TV,
 )
@@ -63,7 +65,6 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
         | MediaPlayerEntityFeature.STOP
         | MediaPlayerEntityFeature.PLAY_MEDIA
     )
-    _attr_source_list: ClassVar[list[str]] = list(SOURCE_TO_API)
 
     def __init__(
         self,
@@ -94,6 +95,14 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
     @property
     def source(self) -> str | None:
         return self.coordinator.data["source"]
+
+    @property
+    def source_list(self) -> list[str]:
+        sources = list(SOURCE_TO_API)
+        device_information = self.coordinator.device_information or {}
+        if device_information.get("model") == ODYSSEY_G9_MODEL:
+            sources.append(SOURCE_DISPLAY_PORT)
+        return sources
 
     @property
     def app_id(self) -> str | None:
@@ -148,6 +157,8 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
         self.coordinator.async_apply_local_state(muted=mute)
 
     async def async_select_source(self, source: str) -> None:
+        if source == SOURCE_DISPLAY_PORT and source not in self.source_list:
+            raise ServiceValidationError(f"Unsupported source: {source}")
         await self._client.async_select_source(source)
         changes: dict[str, Any] = {"source": source, "surface": None, **NO_APP}
         if source != SOURCE_TV:

@@ -83,6 +83,23 @@ The commands `digit_0` through `digit_9` map to Samsung's `number0` through `num
 
 Channel commands are relevant only while a TV tuner or compatible channel source is active. HDMI selection can fail when the model has no matching connected physical input.
 
+## Odyssey G9 DisplayPort
+
+The Odyssey G9 model `23_OSCS_GMT9_T09` exposes `DisplayPort` in the media
+player's source menu. Automations can select the same input by name.
+
+```yaml
+action: media_player.select_source
+target:
+  entity_id: media_player.samsung_monitor
+data:
+  source: DisplayPort
+```
+
+When this action wakes the monitor, the integration waits six seconds before
+requesting `DISPLAY PORT` through `inputSourceControl`. It reads the current
+input back before reporting success.
+
 ## Tuner, channel number, and absolute volume
 
 Samsung's published command sheets list `TV` as an `inputSourceControl` value, `directVolumeControl` with a 0 to 100 level, and `directChannelControl` with an analog or digital selection, an air or cable selection, and a channel number from 0 to 999.

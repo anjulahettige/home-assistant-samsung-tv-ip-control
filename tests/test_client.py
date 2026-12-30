@@ -142,6 +142,8 @@ class ClientHelperTests(unittest.TestCase):
         self.assertEqual(source_from_api("HDMI4"), "HDMI 4")
         self.assertEqual(source_from_api("hdmi 2"), "HDMI 2")
         self.assertIsNone(source_from_api("digitalTv"))
+        self.assertEqual(source_from_api("DISPLAY PORT"), "DisplayPort")
+        self.assertEqual(source_from_api("Display Port"), "DisplayPort")
 
     def test_request_contains_token_and_never_requires_it_for_pairing(self) -> None:
         client = SamsungIPControlClient(
@@ -821,6 +823,55 @@ class RemoteCommandTests(unittest.IsolatedAsyncioTestCase):
             await client.async_select_source("TV", reliable=False)
         request.assert_awaited_once_with("inputSourceControl", {"inputSource": "TV"})
         self.assertEqual(source_from_api("TV"), "TV")
+
+    async def test_g9_selects_display_port_after_wake_and_confirms_readback(
+        self,
+    ) -> None:
+        client = self._power_client()
+        request = AsyncMock(
+            side_effect=[
+                {},
+                {},
+                {"inputSource": "HDMI2"},
+                {"inputSource": "Display Port"},
+            ]
+        )
+        with (
+            patch.object(client, "async_get_power", new=AsyncMock(return_value=False)),
+            patch.object(client, "_async_request", new=request),
+            patch.object(client_module.asyncio, "sleep", new=AsyncMock()) as sleep,
+        ):
+            await client.async_select_source("DisplayPort")
+
+        self.assertEqual(
+            request.await_args_list,
+            [
+                unittest.mock.call("powerControl", {"power": "powerOn"}),
+                unittest.mock.call(
+                    "inputSourceControl", {"inputSource": "DISPLAY PORT"}
+                ),
+                unittest.mock.call("inputSourceControl"),
+                unittest.mock.call("inputSourceControl"),
+            ],
+        )
+        self.assertEqual(
+            [call.args for call in sleep.await_args_list], [(6,), (1,), (1,)]
+        )
+
+    async def test_unconfirmed_display_port_selection_fails(self) -> None:
+        client = self._power_client()
+        request = AsyncMock(return_value={"inputSource": "HDMI2"})
+        with (
+            patch.object(client, "async_get_power", new=AsyncMock(return_value=True)),
+            patch.object(client, "_async_request", new=request),
+            patch.object(client_module.asyncio, "sleep", new=AsyncMock()),
+            self.assertRaisesRegex(SamsungIPControlProtocolError, "did not switch"),
+        ):
+            await client.async_select_source("DisplayPort")
+        self.assertEqual(request.await_count, 7)
+        self.assertEqual(
+            sum(len(call.args) == 2 for call in request.await_args_list), 1
+        )
 
     async def test_absolute_volume_is_bounded_to_the_published_scale(self) -> None:
         client = self._power_client()

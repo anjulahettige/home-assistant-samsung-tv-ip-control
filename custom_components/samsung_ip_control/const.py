@@ -23,6 +23,8 @@ DEFAULT_SCAN_INTERVAL = 10
 PLATFORMS = ["media_player", "remote"]
 
 SOURCE_TV = "TV"
+SOURCE_DISPLAY_PORT = "DisplayPort"
+ODYSSEY_G9_MODEL = "23_OSCS_GMT9_T09"
 
 SOURCE_TO_API = {
     SOURCE_TV: "TV",
@@ -31,7 +33,10 @@ SOURCE_TO_API = {
     "HDMI 3": "HDMI3",
     "HDMI 4": "HDMI4",
 }
-API_TO_SOURCE = {value: key for key, value in SOURCE_TO_API.items()}
+API_TO_SOURCE = {
+    **{value: key for key, value in SOURCE_TO_API.items()},
+    "DISPLAYPORT": SOURCE_DISPLAY_PORT,
+}
 
 REMOTE_KEY_TO_API = {
     "up": "cursorUp",

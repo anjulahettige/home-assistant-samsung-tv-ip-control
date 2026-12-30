@@ -1308,6 +1308,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         entity = object.__new__(SamsungIPControlMediaPlayer)
+        entity.coordinator = types.SimpleNamespace(device_information={})
         self.assertTrue(entity.supported_features & MediaPlayerEntityFeature.VOLUME_SET)
         self.assertIn("TV", entity.source_list)
 
@@ -1407,6 +1408,34 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Nebula", attributes["supported_apps"])
         self.assertEqual(attributes["channel"], "7")
         self.assertEqual(attributes["channel_type"], "dtv")
+
+    def test_display_port_is_listed_only_for_the_odyssey_g9_model(self) -> None:
+        coordinator = types.SimpleNamespace(device_information=None)
+        player = types.SimpleNamespace(coordinator=coordinator)
+        source_list = SamsungIPControlMediaPlayer.source_list.fget
+        base_sources = ["TV", "HDMI 1", "HDMI 2", "HDMI 3", "HDMI 4"]
+        self.assertEqual(source_list(player), base_sources)
+        coordinator.device_information = {}
+        self.assertEqual(source_list(player), base_sources)
+        coordinator.device_information["model"] = "23_OSCS_GMT9_T09"
+        self.assertEqual(source_list(player), [*base_sources, "DisplayPort"])
+        coordinator.device_information["model"] = "25_RSM_QD"
+        self.assertEqual(source_list(player), base_sources)
+
+    async def test_unrelated_tv_rejects_display_port_before_device_request(
+        self,
+    ) -> None:
+        client = types.SimpleNamespace(async_select_source=AsyncMock())
+        player = types.SimpleNamespace(
+            _client=client,
+            coordinator=types.SimpleNamespace(
+                device_information={"model": "25_RSM_QD"}
+            ),
+        )
+        player.source_list = SamsungIPControlMediaPlayer.source_list.fget(player)
+        with self.assertRaises(ServiceValidationError):
+            await SamsungIPControlMediaPlayer.async_select_source(player, "DisplayPort")
+        client.async_select_source.assert_not_awaited()
 
     def test_tuner_selection_publishes_the_tv_source_immediately(self) -> None:
         stub, published = self._coordinator(surface="Netflix")

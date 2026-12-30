@@ -44,6 +44,13 @@ Use the [series list](../README.md#samsung-tv-model-guide) to find your TV. The 
 | 2024 Neo QLED QN85D (`QE65QN85D`) | Tuner selection, channel tuning, exact volume, app detection, and resuming apps from standby. | The [owner's report](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/43) also confirms four wake cycles without state flicker on v1.3.1. |
 | F6000 (`UN40F6000FFXZA`) | Pairing, power, and exact volume with a certificate-based workaround. | [This TV](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/issues/57) returns `-32601` for `getDeviceInformation`. Release v1.3.2 introduced a fallback for that response. |
 
+### Odyssey G9 DisplayPort
+
+On an Odyssey G9 reporting model identifier `23_OSCS_GMT9_T09`, the native Home
+Assistant media-player action switched the monitor from HDMI 2 to DisplayPort
+and showed the connected PC's desktop. See [the DisplayPort
+action](COMMANDS.md#odyssey-g9-displayport) for the exact source name.
+
 ### How to check your TV
 
 1. On a trusted network, open **Settings > All Settings > Connections > Network > Expert Settings**. On older sets, look under **General > Network**.

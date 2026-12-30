@@ -2,6 +2,14 @@
 
 All notable changes to Samsung TV IP Control are documented here.
 
+## [Unreleased]
+
+### Integration
+
+- Added `DisplayPort` as a media-player source for the Samsung Odyssey G9 model
+  `23_OSCS_GMT9_T09`. The integration confirms the input before reporting a
+  successful switch.
+
 ## [1.4.0] - 2026-12-29
 
 ### Integration
