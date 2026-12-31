@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import Any
 
 from homeassistant.components.media_player import (
     MediaPlayerDeviceClass,
@@ -26,6 +26,7 @@ from .const import (
     MAX_VOLUME,
     MEDIA_TYPE_SEND_KEY,
     MEDIA_TYPE_SEND_TEXT,
+    SOURCE_DISPLAY_PORT,
     SOURCE_TO_API,
     SOURCE_TV,
 )
@@ -63,7 +64,6 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
         | MediaPlayerEntityFeature.STOP
         | MediaPlayerEntityFeature.PLAY_MEDIA
     )
-    _attr_source_list: ClassVar[list[str]] = list(SOURCE_TO_API)
 
     def __init__(
         self,
@@ -94,6 +94,13 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
     @property
     def source(self) -> str | None:
         return self.coordinator.data["source"]
+
+    @property
+    def source_list(self) -> list[str]:
+        sources = list(SOURCE_TO_API)
+        if self.coordinator.supports_display_port:
+            sources.append(SOURCE_DISPLAY_PORT)
+        return sources
 
     @property
     def app_id(self) -> str | None:
@@ -148,8 +155,22 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
         self.coordinator.async_apply_local_state(muted=mute)
 
     async def async_select_source(self, source: str) -> None:
-        await self._client.async_select_source(source)
+        if source not in self.source_list:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unsupported_source",
+            )
+        try:
+            await self._client.async_select_source(source)
+        except SamsungIPControlError:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="source_failed",
+                translation_placeholders={"source": source},
+            ) from None
         changes: dict[str, Any] = {"source": source, "surface": None, **NO_APP}
+        if source == SOURCE_DISPLAY_PORT:
+            changes["power"] = True
         if source != SOURCE_TV:
             changes.update(NO_CHANNEL)
         self.coordinator.async_apply_local_state(**changes)

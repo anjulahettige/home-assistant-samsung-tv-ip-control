@@ -21,6 +21,7 @@ from .const import (
     MAX_VOLUME,
     READ_METHODS,
     REMOTE_KEY_TO_API,
+    SOURCE_DISPLAY_PORT,
     SOURCE_TO_API,
     SOURCE_TV,
 )
@@ -389,7 +390,11 @@ class SamsungIPControlClient:
         await self.async_set_mute(not current)
 
     async def async_select_source(self, source: str, *, reliable: bool = True) -> None:
-        """Select the tuner or one exact HDMI source, waking and retrying."""
+        """Select an exact input and wake the display as needed."""
+        if source == SOURCE_DISPLAY_PORT:
+            await self._async_select_display_port()
+            return
+
         try:
             api_source = SOURCE_TO_API[source]
         except KeyError as ex:
@@ -401,6 +406,20 @@ class SamsungIPControlClient:
         if reliable:
             await asyncio.sleep(1)
             await self._async_request("inputSourceControl", {"inputSource": api_source})
+
+    async def _async_select_display_port(self) -> None:
+        """Switch to DisplayPort and verify the monitor's input readback."""
+        await self.async_ensure_powered_on(settle_seconds=6)
+        await self._async_request("inputSourceControl", {"inputSource": "DISPLAY PORT"})
+        for _ in range(6):
+            await asyncio.sleep(1)
+            result = await self.async_read("inputSourceControl")
+            if source_from_api(result.get("inputSource")) != SOURCE_DISPLAY_PORT:
+                continue
+            # A remembered input alone cannot confirm that the panel is awake.
+            if await self.async_get_power():
+                return
+        raise SamsungIPControlProtocolError("The monitor did not switch to DisplayPort")
 
     async def async_send_navigation_key(self, command: str) -> None:
         """Send one allowlisted Consumer IP remote key."""
@@ -421,7 +440,7 @@ class SamsungIPControlClient:
         await self.async_ensure_powered_on()
         await self._async_request("directAccessControl", {"applicationName": api_app})
 
-    async def async_ensure_powered_on(self) -> None:
+    async def async_ensure_powered_on(self, *, settle_seconds: int = 4) -> None:
         """Ensure the TV is awake before an input or application command."""
         try:
             power_on = await self.async_get_power()
@@ -429,13 +448,13 @@ class SamsungIPControlClient:
             if not self.mac:
                 raise
             await self.async_wake_on_lan()
-            await asyncio.sleep(4)
+            await asyncio.sleep(settle_seconds)
         else:
             if not power_on:
                 # An input or application command follows, so the wake stays
                 # on the discrete write whatever the power-on preference is.
                 await self._async_send_power_on()
-                await asyncio.sleep(4)
+                await asyncio.sleep(settle_seconds)
 
     async def async_run_remote_command(self, command: str) -> None:
         """Run one allowlisted local remote command."""
