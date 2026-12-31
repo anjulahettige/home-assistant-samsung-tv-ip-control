@@ -1307,8 +1307,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_media_player_sets_absolute_volume_and_tunes_channels(
         self,
     ) -> None:
-        entity = object.__new__(SamsungIPControlMediaPlayer)
-        entity.coordinator = types.SimpleNamespace(device_information={})
+        entity = self._source_player()
         self.assertTrue(entity.supported_features & MediaPlayerEntityFeature.VOLUME_SET)
         self.assertIn("TV", entity.source_list)
 
@@ -1373,21 +1372,15 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(published[-1]["channel"], command)
             self.assertIsNone(published[-1]["channel_type"], command)
 
-        coordinator, published = self._coordinator(
-            source="TV", channel="7", channel_type="dtv"
+        player = self._source_player()
+        player.coordinator.data.update(
+            power=True, source="TV", channel="7", channel_type="dtv"
         )
-        coordinator.async_apply_local_state = lambda **changes: (
-            SamsungIPControlCoordinator.async_apply_local_state(coordinator, **changes)
-        )
-        player = types.SimpleNamespace(
-            _client=types.SimpleNamespace(async_select_source=AsyncMock()),
-            coordinator=coordinator,
-        )
-        await SamsungIPControlMediaPlayer.async_select_source(player, "HDMI 1")
-        self.assertEqual(published[-1]["source"], "HDMI 1")
-        self.assertIsNone(published[-1]["channel"])
-        await SamsungIPControlMediaPlayer.async_select_source(player, "TV")
-        self.assertEqual(published[-1]["source"], "TV")
+        await player.async_select_source("HDMI 1")
+        self.assertEqual(player.source, "HDMI 1")
+        self.assertIsNone(player.coordinator.data["channel"])
+        await player.async_select_source("TV")
+        self.assertEqual(player.source, "TV")
 
     def test_media_player_reports_the_polled_channel(self) -> None:
         coordinator = types.SimpleNamespace(
@@ -1409,33 +1402,139 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attributes["channel"], "7")
         self.assertEqual(attributes["channel_type"], "dtv")
 
-    def test_display_port_is_listed_only_for_the_odyssey_g9_model(self) -> None:
-        coordinator = types.SimpleNamespace(device_information=None)
-        player = types.SimpleNamespace(coordinator=coordinator)
-        source_list = SamsungIPControlMediaPlayer.source_list.fget
+    def _source_player(self, *readings: bool) -> SamsungIPControlMediaPlayer:
+        """Exercise source actions and polling on the same coordinator."""
+        coordinator = self._wake_coordinator(*readings)
+        coordinator.client.async_select_source = AsyncMock()
+        entry = types.SimpleNamespace(data={CONF_HOST: "192.0.2.1"})
+        runtime = types.SimpleNamespace(
+            coordinator=coordinator,
+            client=coordinator.client,
+            text_client=None,
+            app_client=types.SimpleNamespace(custom_apps={}),
+        )
+        return SamsungIPControlMediaPlayer(entry, runtime)
+
+    async def test_display_port_is_listed_only_for_the_odyssey_g9_model(self) -> None:
+        player = self._source_player()
         base_sources = ["TV", "HDMI 1", "HDMI 2", "HDMI 3", "HDMI 4"]
-        self.assertEqual(source_list(player), base_sources)
-        coordinator.device_information = {}
-        self.assertEqual(source_list(player), base_sources)
-        coordinator.device_information["model"] = "23_OSCS_GMT9_T09"
-        self.assertEqual(source_list(player), [*base_sources, "DisplayPort"])
-        coordinator.device_information["model"] = "25_RSM_QD"
-        self.assertEqual(source_list(player), base_sources)
+        for details in (
+            None,
+            {},
+            {"model": "25_RSM_QD"},
+            {"model": "23_OSCS_GMT9_T10"},
+        ):
+            player.coordinator.device_information = details
+            self.assertEqual(player.source_list, base_sources)
+        player.coordinator.device_information = {"model": "23_OSCS_GMT9_T09"}
+        self.assertEqual(player.source_list, [*base_sources, "DisplayPort"])
+
+    async def test_poll_only_reports_display_port_when_a_scene_can_restore_it(
+        self,
+    ) -> None:
+        for details, expected in (
+            (None, None),
+            ({}, None),
+            ({"model": "25_RSM_QD"}, None),
+            ({"model": "23_OSCS_GMT9_T09"}, "DisplayPort"),
+        ):
+            with self.subTest(details=details):
+                player = self._source_player(True, True)
+                coordinator = player.coordinator
+                coordinator.device_information = None
+                coordinator.client.async_get_device_information = AsyncMock(
+                    return_value=details
+                )
+                coordinator.client.async_get_states.return_value = {
+                    "inputSource": "Display Port"
+                }
+                for _ in range(2):
+                    await coordinator.async_refresh()
+                    self.assertEqual(coordinator.data["source"], expected)
+                    self.assertEqual(player.state_attributes.get("source"), expected)
+                coordinator.client.async_get_device_information.assert_awaited_once()
 
     async def test_unrelated_tv_rejects_display_port_before_device_request(
         self,
     ) -> None:
-        client = types.SimpleNamespace(async_select_source=AsyncMock())
-        player = types.SimpleNamespace(
-            _client=client,
-            coordinator=types.SimpleNamespace(
-                device_information={"model": "25_RSM_QD"}
-            ),
+        player = self._source_player()
+        for source in ("DisplayPort", "DISPLAY PORT", "HDMI 5"):
+            with self.subTest(source=source):
+                with self.assertRaises(ServiceValidationError) as raised:
+                    await player.async_select_source(source)
+                self.assertEqual(raised.exception.translation_key, "unsupported_source")
+        player.coordinator.client.async_select_source.assert_not_awaited()
+
+    async def test_confirmed_display_port_publishes_power_and_input_together(
+        self,
+    ) -> None:
+        player = self._source_player()
+        coordinator = player.coordinator
+        coordinator.device_information = {"model": "23_OSCS_GMT9_T09"}
+        coordinator.data.update(
+            source="TV",
+            channel="7",
+            channel_type="dtv",
+            surface="Home",
+            app_id="1",
+            app_name="Test",
         )
-        player.source_list = SamsungIPControlMediaPlayer.source_list.fget(player)
-        with self.assertRaises(ServiceValidationError):
-            await SamsungIPControlMediaPlayer.async_select_source(player, "DisplayPort")
-        client.async_select_source.assert_not_awaited()
+        remote = object.__new__(SamsungIPControlRemote)
+        remote.coordinator = coordinator
+        published = []
+        coordinator.async_update_listeners = lambda: published.append(
+            (player.state, player.source, remote.is_on)
+        )
+        await player.async_select_source("DisplayPort")
+        self.assertEqual(published, [("on", "DisplayPort", True)])
+        for key in ("channel", "channel_type", "surface", "app_id", "app_name"):
+            self.assertIsNone(coordinator.data[key])
+        coordinator.client.async_get_states.assert_not_awaited()
+
+    async def test_older_poll_cannot_replace_a_confirmed_display_port_switch(
+        self,
+    ) -> None:
+        player = self._source_player(True, True)
+        coordinator = player.coordinator
+        coordinator.device_information = {"model": "23_OSCS_GMT9_T09"}
+
+        async def switch_during_app_read() -> None:
+            await player.async_select_source("DisplayPort")
+
+        coordinator.app_client = types.SimpleNamespace(
+            async_get_visible_app=switch_during_app_read
+        )
+        await coordinator.async_refresh()
+        self.assertEqual(player.source, "DisplayPort")
+        coordinator.app_client = None
+        await coordinator.async_refresh()
+        self.assertEqual(player.source, "HDMI 1")
+
+    async def test_display_port_failures_leave_both_power_and_source_unchanged(
+        self,
+    ) -> None:
+        player = self._source_player()
+        coordinator = player.coordinator
+        coordinator.device_information = {"model": "23_OSCS_GMT9_T09"}
+        coordinator.data["source"] = "HDMI 2"
+        coordinator.async_update_listeners = Mock()
+        for error in (
+            SamsungIPControlProtocolError("unconfirmed"),
+            SamsungIPControlTransportError("unreachable"),
+            SamsungIPControlAuthError("rejected"),
+        ):
+            with self.subTest(error=error):
+                coordinator.client.async_select_source.side_effect = error
+                with self.assertRaises(HomeAssistantError) as raised:
+                    await player.async_select_source("DisplayPort")
+                self.assertNotIsInstance(raised.exception, ServiceValidationError)
+                self.assertEqual(raised.exception.translation_key, "source_failed")
+                self.assertEqual(
+                    raised.exception.translation_placeholders, {"source": "DisplayPort"}
+                )
+                self.assertEqual(player.state, "off")
+                self.assertEqual(player.source, "HDMI 2")
+        coordinator.async_update_listeners.assert_not_called()
 
     def test_tuner_selection_publishes_the_tv_source_immediately(self) -> None:
         stub, published = self._coordinator(surface="Netflix")

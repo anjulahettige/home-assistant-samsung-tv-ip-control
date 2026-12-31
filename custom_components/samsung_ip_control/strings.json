@@ -104,6 +104,12 @@
     "channel_failed": {
       "message": "The TV did not tune to the channel. Confirm it is reachable and the tuner has stored channels."
     },
+    "unsupported_source": {
+      "message": "Choose an input from this device's source list."
+    },
+    "source_failed": {
+      "message": "Could not switch to {source}. Check that the display is reachable and the input is connected."
+    },
     "invalid_text": {
       "message": "Enter printable text of at most {maximum} characters."
     },

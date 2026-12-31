@@ -26,7 +26,6 @@ from .const import (
     MAX_VOLUME,
     MEDIA_TYPE_SEND_KEY,
     MEDIA_TYPE_SEND_TEXT,
-    ODYSSEY_G9_MODEL,
     SOURCE_DISPLAY_PORT,
     SOURCE_TO_API,
     SOURCE_TV,
@@ -99,8 +98,7 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
     @property
     def source_list(self) -> list[str]:
         sources = list(SOURCE_TO_API)
-        device_information = self.coordinator.device_information or {}
-        if device_information.get("model") == ODYSSEY_G9_MODEL:
+        if self.coordinator.supports_display_port:
             sources.append(SOURCE_DISPLAY_PORT)
         return sources
 
@@ -157,10 +155,22 @@ class SamsungIPControlMediaPlayer(SamsungIPControlEntity, MediaPlayerEntity):
         self.coordinator.async_apply_local_state(muted=mute)
 
     async def async_select_source(self, source: str) -> None:
-        if source == SOURCE_DISPLAY_PORT and source not in self.source_list:
-            raise ServiceValidationError(f"Unsupported source: {source}")
-        await self._client.async_select_source(source)
+        if source not in self.source_list:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unsupported_source",
+            )
+        try:
+            await self._client.async_select_source(source)
+        except SamsungIPControlError:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="source_failed",
+                translation_placeholders={"source": source},
+            ) from None
         changes: dict[str, Any] = {"source": source, "surface": None, **NO_APP}
+        if source == SOURCE_DISPLAY_PORT:
+            changes["power"] = True
         if source != SOURCE_TV:
             changes.update(NO_CHANNEL)
         self.coordinator.async_apply_local_state(**changes)

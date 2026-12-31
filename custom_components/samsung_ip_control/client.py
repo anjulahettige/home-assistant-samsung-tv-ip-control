@@ -414,7 +414,10 @@ class SamsungIPControlClient:
         for _ in range(6):
             await asyncio.sleep(1)
             result = await self.async_read("inputSourceControl")
-            if source_from_api(result.get("inputSource")) == SOURCE_DISPLAY_PORT:
+            if source_from_api(result.get("inputSource")) != SOURCE_DISPLAY_PORT:
+                continue
+            # A remembered input alone cannot confirm that the panel is awake.
+            if await self.async_get_power():
                 return
         raise SamsungIPControlProtocolError("The monitor did not switch to DisplayPort")
 

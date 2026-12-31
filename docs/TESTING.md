@@ -28,6 +28,7 @@ python3 -m unittest discover -s tests -v
 The base suite uses Python's standard library and does not connect to Home Assistant or a TV. CI runs it on Python `3.14.2`, matching the minimum Python patch release required by the tested Home Assistant package. Home Assistant-specific tests skip when that package is absent and run in a separate CI job with the pinned package. Coverage includes:
 
 - MAC and Samsung tuner and HDMI source normalization.
+- Odyssey G9 DisplayPort selection, model-specific source reporting for scenes, power and input confirmation, handling failed switches, and ignoring an older poll that overlaps a confirmed switch.
 - Token-free pairing requests and authenticated token placement.
 - TLS 1.2 minimum and SHA-256 certificate pinning.
 - Rejection of authenticated requests when no certificate pin exists.

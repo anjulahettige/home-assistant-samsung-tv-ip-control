@@ -29,6 +29,8 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     HOME_PICTURE_MODE,
+    ODYSSEY_G9_MODEL,
+    SOURCE_DISPLAY_PORT,
     SOURCE_TV,
     SURFACE_HOME,
     VOLUME_STEP,
@@ -73,6 +75,11 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._channel_supported = True
         self._wake_deadline: float | None = None
 
+    @property
+    def supports_display_port(self) -> bool:
+        """Return whether this model supports DisplayPort selection."""
+        return (self.device_information or {}).get("model") == ODYSSEY_G9_MODEL
+
     async def _async_update_data(self) -> dict[str, Any]:
         wake_deadline = self._wake_deadline
         read_started = monotonic()
@@ -89,14 +96,14 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     return self.data
                 powered_on = await self.client.async_get_power()
             states: dict[str, Any] = {}
+            source: str | None = None
             channel: dict[str, Any] = {}
             app_id: str | None = None
             app_known = False
             if powered_on:
                 states = await self.client.async_get_states()
-                channel = await self._async_get_channel(
-                    source_from_api(states.get("inputSource"))
-                )
+                source = source_from_api(states.get("inputSource"))
+                channel = await self._async_get_channel(source)
                 if self.app_client is not None:
                     try:
                         app_id = await self.app_client.async_get_visible_app()
@@ -123,13 +130,24 @@ class SamsungIPControlCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return self.data
         self._wake_deadline = None
 
+        # A slow app read can leave a poll holding the input from before the switch.
+        if (
+            self._surface_source == SOURCE_DISPLAY_PORT
+            and self._surface_commanded_at is not None
+            and self._surface_commanded_at > read_started
+        ):
+            return self.data
+
         volume = states.get("volume")
         try:
             volume_level = max(0.0, min(1.0, float(volume) / 100.0))
         except TypeError, ValueError:
             volume_level = None
 
-        source = source_from_api(states.get("inputSource"))
+        # Scenes restore the reported input even when it is missing from the menu.
+        if source == SOURCE_DISPLAY_PORT and not self.supports_display_port:
+            source = None
+
         # A wake starts on Home before Samsung reports the underlying input.
         # Bind that surface to the first source reading, then clear it only if
         # the physical input genuinely changes later.

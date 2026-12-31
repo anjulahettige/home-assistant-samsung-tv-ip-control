@@ -46,10 +46,11 @@ Use the [series list](../README.md#samsung-tv-model-guide) to find your TV. The 
 
 ### Odyssey G9 DisplayPort
 
-On an Odyssey G9 reporting model identifier `23_OSCS_GMT9_T09`, the native Home
-Assistant media-player action switched the monitor from HDMI 2 to DisplayPort
-and showed the connected PC's desktop. See [the DisplayPort
-action](COMMANDS.md#odyssey-g9-displayport) for the exact source name.
+The [contributor](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/pull/67)
+switched an Odyssey G9 (`23_OSCS_GMT9_T09`, firmware `T-OSCSCWWC-0090-2240.5`)
+from HDMI 2 to DisplayPort and saw the connected PC's desktop. Home Assistant
+only lists and reports [DisplayPort](COMMANDS.md#odyssey-g9-displayport) for
+this model identifier.
 
 ### How to check your TV
 

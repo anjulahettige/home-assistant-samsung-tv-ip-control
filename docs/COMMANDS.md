@@ -97,8 +97,10 @@ data:
 ```
 
 When this action wakes the monitor, the integration waits six seconds before
-requesting `DISPLAY PORT` through `inputSourceControl`. It reads the current
-input back before reporting success.
+requesting `DISPLAY PORT` through `inputSourceControl`. It checks the input up
+to six times, one second apart. Once the monitor confirms both DisplayPort and
+power on, the media player and remote show `on` immediately. If the monitor
+doesn't confirm the switch, the action returns an error.
 
 ## Tuner, channel number, and absolute volume
 

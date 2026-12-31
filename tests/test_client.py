@@ -830,14 +830,15 @@ class RemoteCommandTests(unittest.IsolatedAsyncioTestCase):
         client = self._power_client()
         request = AsyncMock(
             side_effect=[
+                {"power": "powerOff"},
                 {},
                 {},
                 {"inputSource": "HDMI2"},
                 {"inputSource": "Display Port"},
+                {"power": "powerOn"},
             ]
         )
         with (
-            patch.object(client, "async_get_power", new=AsyncMock(return_value=False)),
             patch.object(client, "_async_request", new=request),
             patch.object(client_module.asyncio, "sleep", new=AsyncMock()) as sleep,
         ):
@@ -846,17 +847,34 @@ class RemoteCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             request.await_args_list,
             [
+                unittest.mock.call("powerControl"),
                 unittest.mock.call("powerControl", {"power": "powerOn"}),
                 unittest.mock.call(
                     "inputSourceControl", {"inputSource": "DISPLAY PORT"}
                 ),
                 unittest.mock.call("inputSourceControl"),
                 unittest.mock.call("inputSourceControl"),
+                unittest.mock.call("powerControl"),
             ],
         )
         self.assertEqual(
             [call.args for call in sleep.await_args_list], [(6,), (1,), (1,)]
         )
+
+    async def test_display_port_readback_in_standby_does_not_confirm_a_wake(
+        self,
+    ) -> None:
+        client = self._power_client()
+        with (
+            patch.object(client, "async_get_power", return_value=False),
+            patch.object(client, "_async_send_power_on"),
+            patch.object(
+                client, "_async_request", return_value={"inputSource": "DISPLAY PORT"}
+            ),
+            patch.object(client_module.asyncio, "sleep"),
+            self.assertRaises(SamsungIPControlProtocolError),
+        ):
+            await client.async_select_source("DisplayPort")
 
     async def test_unconfirmed_display_port_selection_fails(self) -> None:
         client = self._power_client()
