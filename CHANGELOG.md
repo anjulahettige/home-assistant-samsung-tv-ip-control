@@ -2,13 +2,14 @@
 
 All notable changes to Samsung TV IP Control are documented here.
 
-## [Unreleased]
+## [1.5.0] - 2027-01-01
 
 ### Integration
 
-- Added `DisplayPort` as a media-player source for the Samsung Odyssey G9 model
-  `23_OSCS_GMT9_T09`. The integration confirms the input before reporting a
-  successful switch.
+- Added `DisplayPort` as a media player source for the Samsung Odyssey G9 model
+  `23_OSCS_GMT9_T09` ([#67](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/pull/67)).
+  The integration checks that the monitor is on and the input is active before
+  reporting a successful switch.
 
 ## [1.4.0] - 2026-12-29
 
