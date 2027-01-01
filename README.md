@@ -11,6 +11,7 @@ Home Assistant's built-in [Samsung Smart TV integration](https://www.home-assist
 Samsung TV IP Control focuses on TVs with Consumer IP Control available on port `1516`. Choose it when the setup needs one or more of these capabilities:
 
 - Discrete HDMI 1 through HDMI 4 selection.
+- [DisplayPort selection](docs/COMMANDS.md#odyssey-g9-displayport) from the media player or an automation on the Samsung Odyssey G9 (`23_OSCS_GMT9_T09`).
 - Consumer IP Control's explicit power, mute, state, application, and remote-key methods.
 - SHA-256 pinning of the TV's self-signed certificate before its access token is transmitted.
 - Optional local text entry through a separately paired and pinned connection.
@@ -78,7 +79,7 @@ Use HACS on Home Assistant `2026.10` and older.
 
 ### Manual installation
 
-1. Download the current [`v1.4.0` release](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.4.0).
+1. Download the current [`v1.5.0` release](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.5.0).
 2. Copy only `custom_components/samsung_ip_control` into the Home Assistant configuration directory under `custom_components`.
 3. Run the configuration check supported by the Home Assistant installation type.
 4. Restart Home Assistant.
@@ -149,7 +150,7 @@ Home Assistant's Emulated Roku listener is an unauthenticated local-network API.
 
 ## Project status
 
-Version [`1.4.0`](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.4.0) is the current release. The 52 commands from release `1.1.0` were exercised on the tested setup, with API acceptance and visible TV behavior recorded separately. The tuner source, absolute volume, and channel tuning added in `1.2.0` have their own [evidence table](docs/COMPATIBILITY.md#tuner-absolute-volume-and-channel-evidence), as do the [power-key wake and screen detection](docs/COMPATIBILITY.md#power-key-wake-and-screen-detection-evidence) added in `1.3.0`. Wider model and firmware reports are welcome through the repository's compatibility issue form.
+Version [`1.5.0`](https://github.com/anjulahettige/home-assistant-samsung-tv-ip-control/releases/tag/v1.5.0) is the current release. The 52 commands from release `1.1.0` were exercised on the tested setup, with API acceptance and visible TV behavior recorded separately. The tuner source, absolute volume, and channel tuning added in `1.2.0` have their own [evidence table](docs/COMPATIBILITY.md#tuner-absolute-volume-and-channel-evidence), as do the [power-key wake and screen detection](docs/COMPATIBILITY.md#power-key-wake-and-screen-detection-evidence) added in `1.3.0`. Wider model and firmware reports are welcome through the repository's compatibility issue form.
 
 ## License
 
